@@ -1,0 +1,169 @@
+{
+  "entities": {
+    "PromotionSave": {
+      "title": "PromotionSave",
+      "description": "A user's pro wrestling promotion career save.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "promotionName": { "type": "string", "description": "Full promotion name" },
+        "shortName": { "type": "string", "description": "3-6 letter abbreviation" },
+        "style": { "type": "string", "enum": ["SPORTS_ENTERTAINMENT", "WORKRATE_HYBRID", "STRONG_STYLE"] },
+        "tagline": { "type": "string" },
+        "week": { "type": "integer" },
+        "cash": { "type": "integer" },
+        "prestige": { "type": "integer" },
+        "tvRating": { "type": "number" },
+        "tvNetwork": { "type": "string" },
+        "nextShowName": { "type": "string" },
+        "pleWeek": { "type": "boolean" },
+        "lastShowRating": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "promotionName", "shortName", "style", "week", "cash", "prestige", "tvRating", "tvNetwork", "nextShowName", "pleWeek", "lastShowRating", "createdAt", "updatedAt"]
+    },
+    "Wrestler": {
+      "title": "Wrestler",
+      "description": "Wrestler contract, stats, push, and status within a save.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "nickname": { "type": "string" },
+        "promotionStatus": { "type": "string", "enum": ["ACTIVE", "FREE_AGENT"] },
+        "contractType": { "type": "string", "enum": ["VERBAL", "WRITTEN"] },
+        "disposition": { "type": "string", "enum": ["FACE", "HEEL"] },
+        "push": { "type": "string", "enum": ["MAIN_EVENT", "UPPER_MIDCARD", "MIDCARD", "OPENER"] },
+        "division": { "type": "string", "enum": ["HEAVYWEIGHT", "WOMENS", "TAG"] },
+        "gimmick": { "type": "string" },
+        "finisher": { "type": "string" },
+        "brawl": { "type": "integer" },
+        "speed": { "type": "integer" },
+        "technical": { "type": "integer" },
+        "charisma": { "type": "integer" },
+        "overness": { "type": "integer" },
+        "stamina": { "type": "integer" },
+        "morale": { "type": "integer" },
+        "temperament": { "type": "integer" },
+        "fatigue": { "type": "integer" },
+        "tagChemistry": { "type": "integer" },
+        "salary": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "tagPartnerId": { "type": "string" },
+        "tagPartnerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "promotionStatus", "disposition", "push", "division", "brawl", "speed", "technical", "charisma", "overness", "stamina", "morale", "temperament", "fatigue", "tagChemistry", "salary", "wins", "losses", "createdAt", "updatedAt"]
+    },
+    "Championship": {
+      "title": "Championship",
+      "description": "Championship title belt in a promotion save.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "shortName": { "type": "string" },
+        "tier": { "type": "string", "enum": ["WORLD", "WOMENS", "MIDCARD", "TAG"] },
+        "prestige": { "type": "integer" },
+        "holderId": { "type": "string" },
+        "holderName": { "type": "string" },
+        "defenses": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "shortName", "tier", "prestige", "holderId", "holderName", "defenses", "createdAt", "updatedAt"]
+    },
+    "Feud": {
+      "title": "Feud",
+      "description": "Active or past storyline rivalry between two wrestlers.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "wrestlerAId": { "type": "string" },
+        "wrestlerAName": { "type": "string" },
+        "wrestlerBId": { "type": "string" },
+        "wrestlerBName": { "type": "string" },
+        "heat": { "type": "integer" },
+        "weeksActive": { "type": "integer" },
+        "intensity": { "type": "string", "enum": ["WARM", "HEATED", "BLOOD_FEUD"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "wrestlerAId", "wrestlerAName", "wrestlerBId", "wrestlerBName", "heat", "weeksActive", "intensity", "active", "createdAt", "updatedAt"]
+    },
+    "CardSegment": {
+      "title": "CardSegment",
+      "description": "Booked match or angle on the upcoming show card.",
+      "type": "object",
+      "properties": {
+        "orderIndex": { "type": "integer" },
+        "kind": { "type": "string", "enum": ["MATCH", "ANGLE"] },
+        "segmentType": { "type": "string" },
+        "participantIds": { "type": "array" },
+        "participantNames": { "type": "array" },
+        "winnerId": { "type": "string" },
+        "winnerName": { "type": "string" },
+        "finishType": { "type": "string" },
+        "titleId": { "type": "string" },
+        "titleName": { "type": "string" },
+        "feudId": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "mainEvent": { "type": "boolean" },
+        "aiNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderIndex", "kind", "segmentType", "participantIds", "participantNames", "durationMinutes", "mainEvent", "createdAt", "updatedAt"]
+    },
+    "ShowHistory": {
+      "title": "ShowHistory",
+      "description": "Completed show broadcast report and financial summary.",
+      "type": "object",
+      "properties": {
+        "showName": { "type": "string" },
+        "week": { "type": "integer" },
+        "pleShow": { "type": "boolean" },
+        "overallRating": { "type": "integer" },
+        "crowdScore": { "type": "integer" },
+        "matchScore": { "type": "integer" },
+        "tvRating": { "type": "number" },
+        "attendance": { "type": "integer" },
+        "netProfit": { "type": "integer" },
+        "headline": { "type": "string" },
+        "segmentSummaries": { "type": "array" },
+        "backstageEvents": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["showName", "week", "pleShow", "overallRating", "crowdScore", "matchScore", "tvRating", "attendance", "netProfit", "headline", "segmentSummaries", "backstageEvents", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/saves/{saveId}": {
+      "schema": { "$ref": "#/entities/PromotionSave" },
+      "description": "User's wrestling promotion career saves"
+    },
+    "/users/{userId}/saves/{saveId}/wrestlers/{wrestlerId}": {
+      "schema": { "$ref": "#/entities/Wrestler" },
+      "description": "Active roster and free agents in a promotion save"
+    },
+    "/users/{userId}/saves/{saveId}/titles/{titleId}": {
+      "schema": { "$ref": "#/entities/Championship" },
+      "description": "Championship belts in a promotion save"
+    },
+    "/users/{userId}/saves/{saveId}/feuds/{feudId}": {
+      "schema": { "$ref": "#/entities/Feud" },
+      "description": "Active and past feuds in a promotion save"
+    },
+    "/users/{userId}/saves/{saveId}/card_segments/{segmentId}": {
+      "schema": { "$ref": "#/entities/CardSegment" },
+      "description": "Booked matches and angles on the upcoming show card"
+    },
+    "/users/{userId}/saves/{saveId}/shows/{showId}": {
+      "schema": { "$ref": "#/entities/ShowHistory" },
+      "description": "Historical results of simulated shows"
+    }
+  }
+}

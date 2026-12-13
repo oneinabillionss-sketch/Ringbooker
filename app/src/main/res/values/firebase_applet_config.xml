@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<resources>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-ringbook-f8cf8bec-b153-448a-a183-9358789be410</string>
+    <string name="recaptcha_site_key" translatable="false">6LdjV0YuAAAAAABl4PfZL0MQnFy0T2_RBB-PsM-x</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "RingBooker",
+  "description": "Pro wrestling booking simulator inspired by Extreme Warfare Revenge with modern rosters and an AI booking assistant.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

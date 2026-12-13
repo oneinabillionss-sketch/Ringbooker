@@ -1,0 +1,496 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidPromotionSave(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.promotionName is string && data.promotionName.size() >= 1 && data.promotionName.size() <= 60 &&
+             data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 12 &&
+             data.style in ['SPORTS_ENTERTAINMENT', 'WORKRATE_HYBRID', 'STRONG_STYLE'] &&
+             (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 160)) &&
+             data.week is int && data.week >= 1 && data.week <= 10000 &&
+             data.cash is int &&
+             data.prestige is int && data.prestige >= 0 && data.prestige <= 100 &&
+             data.tvRating is number && data.tvRating >= 0 && data.tvRating <= 20 &&
+             data.tvNetwork is string && data.tvNetwork.size() >= 1 && data.tvNetwork.size() <= 60 &&
+             data.nextShowName is string && data.nextShowName.size() >= 1 && data.nextShowName.size() <= 80 &&
+             data.pleWeek is bool &&
+             data.lastShowRating is int && data.lastShowRating >= 0 && data.lastShowRating <= 100 &&
+             (!('baseTicketPrice' in data) || (data.baseTicketPrice is int && data.baseTicketPrice >= 10 && data.baseTicketPrice <= 500)) &&
+             (!('nextShowTicketPrice' in data) || (data.nextShowTicketPrice is int && data.nextShowTicketPrice >= 0 && data.nextShowTicketPrice <= 500)) &&
+             (!('defaultVenueTier' in data) || data.defaultVenueTier in ['CLUB', 'THEATER', 'ARENA', 'STADIUM']) &&
+             (!('selectedArenaId' in data) || (data.selectedArenaId is string && data.selectedArenaId.size() <= 128)) &&
+             (!('selectedArenaName' in data) || (data.selectedArenaName is string && data.selectedArenaName.size() <= 100)) &&
+             (!('selectedArenaCity' in data) || (data.selectedArenaCity is string && data.selectedArenaCity.size() <= 100)) &&
+             (!('selectedArenaCapacity' in data) || (data.selectedArenaCapacity is int && data.selectedArenaCapacity >= 100 && data.selectedArenaCapacity <= 120000)) &&
+             (!('selectedArenaTier' in data) || data.selectedArenaTier in ['CLUB', 'THEATER', 'ARENA', 'STADIUM']) &&
+             (!('mediaBuzz' in data) || (data.mediaBuzz is int && data.mediaBuzz >= -50 && data.mediaBuzz <= 100));
+    }
+
+    function isValidWrestler(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+             (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 60)) &&
+             data.promotionStatus in ['ACTIVE', 'FREE_AGENT'] &&
+             (!('contractType' in data) || data.contractType in ['VERBAL', 'WRITTEN']) &&
+             data.disposition in ['FACE', 'HEEL'] &&
+             data.push in ['MAIN_EVENT', 'UPPER_MIDCARD', 'MIDCARD', 'OPENER'] &&
+             data.division in ['HEAVYWEIGHT', 'WOMENS', 'TAG', 'TRIOS'] &&
+             (!('gimmick' in data) || (data.gimmick is string && data.gimmick.size() <= 60)) &&
+             (!('finisher' in data) || (data.finisher is string && data.finisher.size() <= 60)) &&
+             data.brawl is int && data.brawl >= 0 && data.brawl <= 100 &&
+             data.speed is int && data.speed >= 0 && data.speed <= 100 &&
+             data.technical is int && data.technical >= 0 && data.technical <= 100 &&
+             data.charisma is int && data.charisma >= 0 && data.charisma <= 100 &&
+             data.overness is int && data.overness >= 0 && data.overness <= 100 &&
+             data.stamina is int && data.stamina >= 0 && data.stamina <= 100 &&
+             data.morale is int && data.morale >= 0 && data.morale <= 100 &&
+             data.temperament is int && data.temperament >= 0 && data.temperament <= 100 &&
+             data.fatigue is int && data.fatigue >= 0 && data.fatigue <= 100 &&
+             data.tagChemistry is int && data.tagChemistry >= 0 && data.tagChemistry <= 100 &&
+             data.salary is int && data.salary >= 0 && data.salary <= 10000000 &&
+             data.wins is int && data.wins >= 0 &&
+             data.losses is int && data.losses >= 0 &&
+             (!('tagPartnerId' in data) || (data.tagPartnerId is string && data.tagPartnerId.size() <= 128)) &&
+             (!('tagPartnerName' in data) || (data.tagPartnerName is string && data.tagPartnerName.size() <= 60)) &&
+             (!('brandStatus' in data) || data.brandStatus in ['MAIN', 'NXT']) &&
+             (!('weeklyMerchSales' in data) || (data.weeklyMerchSales is int && data.weeklyMerchSales >= 0)) &&
+             (!('totalMerchSales' in data) || (data.totalMerchSales is int && data.totalMerchSales >= 0)) &&
+             (!('contractExpiryWeek' in data) || (data.contractExpiryWeek is int && data.contractExpiryWeek >= 0 && data.contractExpiryWeek <= 5000));
+    }
+
+    function isValidChampionship(data) {
+      return data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+             data.shortName is string && data.shortName.size() >= 1 && data.shortName.size() <= 20 &&
+             data.tier in ['WORLD', 'WOMENS', 'MIDCARD', 'TAG', 'TRIOS'] &&
+             data.prestige is int && data.prestige >= 0 && data.prestige <= 100 &&
+             data.holderId is string && data.holderId.size() <= 128 &&
+             data.holderName is string && data.holderName.size() >= 1 && data.holderName.size() <= 80 &&
+             data.defenses is int && data.defenses >= 0;
+    }
+
+    function isValidFeud(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.wrestlerAId is string && data.wrestlerAId.size() >= 1 && data.wrestlerAId.size() <= 128 &&
+             data.wrestlerAName is string && data.wrestlerAName.size() >= 1 && data.wrestlerAName.size() <= 60 &&
+             data.wrestlerBId is string && data.wrestlerBId.size() >= 1 && data.wrestlerBId.size() <= 128 &&
+             data.wrestlerBName is string && data.wrestlerBName.size() >= 1 && data.wrestlerBName.size() <= 60 &&
+             data.heat is int && data.heat >= 0 && data.heat <= 100 &&
+             data.weeksActive is int && data.weeksActive >= 0 &&
+             data.intensity in ['WARM', 'HEATED', 'BLOOD_FEUD'] &&
+             data.active is bool;
+    }
+
+    function isValidCardSegment(data) {
+      return data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 20 &&
+             data.kind in ['MATCH', 'ANGLE'] &&
+             data.segmentType is string && data.segmentType.size() >= 1 && data.segmentType.size() <= 60 &&
+             data.participantIds is list && data.participantIds.size() <= 6 &&
+             (data.participantIds.size() == 0 || data.participantIds[0] is string) &&
+             data.participantNames is list && data.participantNames.size() <= 6 &&
+             (data.participantNames.size() == 0 || data.participantNames[0] is string) &&
+             (!('winnerId' in data) || (data.winnerId is string && data.winnerId.size() <= 128)) &&
+             (!('winnerName' in data) || (data.winnerName is string && data.winnerName.size() <= 60)) &&
+             (!('finishType' in data) || (data.finishType is string && data.finishType.size() <= 40)) &&
+             (!('titleId' in data) || (data.titleId is string && data.titleId.size() <= 128)) &&
+             (!('titleName' in data) || (data.titleName is string && data.titleName.size() <= 80)) &&
+             (!('feudId' in data) || (data.feudId is string && data.feudId.size() <= 128)) &&
+             data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 60 &&
+             data.mainEvent is bool &&
+             (!('aiNotes' in data) || (data.aiNotes is string && data.aiNotes.size() <= 300));
+    }
+
+    function isValidShowHistory(data) {
+      return data.showName is string && data.showName.size() >= 1 && data.showName.size() <= 80 &&
+             data.week is int && data.week >= 1 &&
+             data.pleShow is bool &&
+             data.overallRating is int && data.overallRating >= 0 && data.overallRating <= 100 &&
+             data.crowdScore is int && data.crowdScore >= 0 && data.crowdScore <= 100 &&
+             data.matchScore is int && data.matchScore >= 0 && data.matchScore <= 100 &&
+             data.tvRating is number && data.tvRating >= 0 && data.tvRating <= 20 &&
+             data.attendance is int && data.attendance >= 0 &&
+             data.netProfit is int &&
+             (!('headline' in data) || (data.headline is string && data.headline.size() <= 200)) &&
+             data.segmentSummaries is list && data.segmentSummaries.size() <= 12 &&
+             (data.segmentSummaries.size() == 0 || data.segmentSummaries[0] is string) &&
+             data.backstageEvents is list && data.backstageEvents.size() <= 10 &&
+             (data.backstageEvents.size() == 0 || data.backstageEvents[0] is string);
+    }
+
+    // --- USER-SCOPED SAVE DOCUMENTS ---
+    match /users/{userId}/saves/{saveId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(saveId);
+      allow delete: if isOwner(userId) && isValidId(saveId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(saveId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'promotionName', 'shortName', 'style', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'promotionName', 'shortName', 'style', 'tagline', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'baseTicketPrice', 'nextShowTicketPrice', 'defaultVenueTier', 'selectedArenaId', 'selectedArenaName', 'selectedArenaCity', 'selectedArenaCapacity', 'selectedArenaTier', 'mediaBuzz', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidPromotionSave(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(saveId) &&
+                       isValidPromotionSave(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['promotionName', 'shortName', 'style', 'tagline', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'baseTicketPrice', 'nextShowTicketPrice', 'defaultVenueTier', 'selectedArenaId', 'selectedArenaName', 'selectedArenaCity', 'selectedArenaCapacity', 'selectedArenaTier', 'mediaBuzz', 'updatedAt']);
+
+      match /wrestlers/{wrestlerId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(wrestlerId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(wrestlerId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(wrestlerId) &&
+                         incoming().keys().hasAll(['name', 'promotionStatus', 'disposition', 'push', 'division', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'salary', 'wins', 'losses', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'nickname', 'promotionStatus', 'contractType', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'salary', 'wins', 'losses', 'tagPartnerId', 'tagPartnerName', 'brandStatus', 'weeklyMerchSales', 'totalMerchSales', 'contractExpiryWeek', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidWrestler(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(wrestlerId) &&
+                         isValidWrestler(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'promotionStatus', 'contractType', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'salary', 'wins', 'losses', 'tagPartnerId', 'tagPartnerName', 'brandStatus', 'weeklyMerchSales', 'totalMerchSales', 'contractExpiryWeek', 'updatedAt']);
+      }
+
+      match /titles/{titleId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(titleId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(titleId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(titleId) &&
+                         incoming().keys().hasAll(['name', 'shortName', 'tier', 'prestige', 'holderId', 'holderName', 'defenses', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'shortName', 'tier', 'prestige', 'holderId', 'holderName', 'defenses', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidChampionship(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(titleId) &&
+                         isValidChampionship(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'shortName', 'tier', 'prestige', 'holderId', 'holderName', 'defenses', 'updatedAt']);
+      }
+
+      match /feuds/{feudId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(feudId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(feudId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(feudId) &&
+                         incoming().keys().hasAll(['title', 'wrestlerAId', 'wrestlerAName', 'wrestlerBId', 'wrestlerBName', 'heat', 'weeksActive', 'intensity', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['title', 'wrestlerAId', 'wrestlerAName', 'wrestlerBId', 'wrestlerBName', 'heat', 'weeksActive', 'intensity', 'active', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidFeud(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(feudId) &&
+                         isValidFeud(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'heat', 'weeksActive', 'intensity', 'active', 'updatedAt']);
+      }
+
+      match /card_segments/{segmentId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(segmentId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(segmentId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(segmentId) &&
+                         incoming().keys().hasAll(['orderIndex', 'kind', 'segmentType', 'participantIds', 'participantNames', 'durationMinutes', 'mainEvent', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['orderIndex', 'kind', 'segmentType', 'participantIds', 'participantNames', 'winnerId', 'winnerName', 'finishType', 'titleId', 'titleName', 'feudId', 'durationMinutes', 'mainEvent', 'aiNotes', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidCardSegment(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(segmentId) &&
+                         isValidCardSegment(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['orderIndex', 'kind', 'segmentType', 'participantIds', 'participantNames', 'winnerId', 'winnerName', 'finishType', 'titleId', 'titleName', 'feudId', 'durationMinutes', 'mainEvent', 'aiNotes', 'updatedAt']);
+      }
+
+      match /shows/{showId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(showId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(showId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(showId) &&
+                         incoming().keys().hasAll(['showName', 'week', 'pleShow', 'overallRating', 'crowdScore', 'matchScore', 'tvRating', 'attendance', 'netProfit', 'segmentSummaries', 'backstageEvents', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['showName', 'week', 'pleShow', 'overallRating', 'crowdScore', 'matchScore', 'tvRating', 'attendance', 'netProfit', 'headline', 'segmentSummaries', 'backstageEvents', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidShowHistory(incoming());
+
+        allow update: if false;
+      }
+
+      match /rivals/{rivalId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(rivalId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(rivalId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(rivalId) &&
+                         incoming().keys().hasAll(['presetId', 'name', 'shortName', 'prestige', 'tvRating', 'cash', 'aggressiveness', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['presetId', 'name', 'shortName', 'circuit', 'style', 'prestige', 'tvRating', 'cash', 'aggressiveness', 'lastShowName', 'lastShowRating', 'topChampion', 'recentHeadline', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
+                         incoming().shortName is string && incoming().shortName.size() >= 1 && incoming().shortName.size() <= 16 &&
+                         incoming().prestige is int && incoming().prestige >= 0 && incoming().prestige <= 100 &&
+                         incoming().tvRating is number && incoming().tvRating >= 0 && incoming().tvRating <= 20 &&
+                         incoming().cash is int &&
+                         incoming().aggressiveness is int && incoming().aggressiveness >= 0 && incoming().aggressiveness <= 100;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(rivalId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().prestige is int && incoming().prestige >= 0 && incoming().prestige <= 100 &&
+                         incoming().tvRating is number && incoming().tvRating >= 0 && incoming().tvRating <= 20 &&
+                         incoming().aggressiveness is int && incoming().aggressiveness >= 0 && incoming().aggressiveness <= 100 &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['prestige', 'tvRating', 'cash', 'aggressiveness', 'lastShowName', 'lastShowRating', 'topChampion', 'recentHeadline', 'updatedAt']);
+      }
+
+      match /sponsors/{sponsorId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(sponsorId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(sponsorId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(sponsorId) &&
+                         incoming().keys().hasAll(['brandName', 'category', 'advertiserPrestige', 'minPromotionPrestige', 'weeklyPayout', 'signingBonus', 'merchBoostPercent', 'weeksRemaining', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['brandName', 'category', 'advertiserPrestige', 'minPromotionPrestige', 'weeklyPayout', 'signingBonus', 'merchBoostPercent', 'weeksRemaining', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().brandName is string && incoming().brandName.size() >= 1 && incoming().brandName.size() <= 80 &&
+                         incoming().advertiserPrestige is int && incoming().advertiserPrestige >= 0 && incoming().advertiserPrestige <= 100 &&
+                         incoming().minPromotionPrestige is int && incoming().minPromotionPrestige >= 0 && incoming().minPromotionPrestige <= 100 &&
+                         incoming().weeklyPayout is int && incoming().weeklyPayout >= 0 &&
+                         incoming().signingBonus is int && incoming().signingBonus >= 0 &&
+                         incoming().merchBoostPercent is int && incoming().merchBoostPercent >= 0 && incoming().merchBoostPercent <= 100 &&
+                         incoming().weeksRemaining is int && incoming().weeksRemaining >= 0 && incoming().weeksRemaining <= 52 &&
+                         incoming().status in ['AVAILABLE', 'ACTIVE', 'EXPIRED'];
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(sponsorId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().weeksRemaining is int && incoming().weeksRemaining >= 0 && incoming().weeksRemaining <= 52 &&
+                         incoming().status in ['AVAILABLE', 'ACTIVE', 'EXPIRED'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['weeksRemaining', 'status', 'updatedAt']);
+      }
+
+      match /arena_bookings/{bookingId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(bookingId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(bookingId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(bookingId) &&
+                         incoming().keys().hasAll(['weekNumber', 'arenaId', 'arenaName', 'city', 'country', 'tier', 'capacity', 'rentalCost', 'prestigeBonus', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['weekNumber', 'arenaId', 'arenaName', 'city', 'country', 'tier', 'capacity', 'rentalCost', 'prestigeBonus', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().weekNumber is int && incoming().weekNumber >= 1 &&
+                         incoming().tier in ['CLUB', 'THEATER', 'ARENA', 'STADIUM'] &&
+                         incoming().capacity is int && incoming().capacity >= 100 && incoming().capacity <= 120000 &&
+                         incoming().rentalCost is int && incoming().rentalCost >= 0;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(bookingId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().tier in ['CLUB', 'THEATER', 'ARENA', 'STADIUM'] &&
+                         incoming().capacity is int && incoming().capacity >= 100 && incoming().capacity <= 120000 &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['arenaId', 'arenaName', 'city', 'country', 'tier', 'capacity', 'rentalCost', 'prestigeBonus', 'updatedAt']);
+      }
+
+      match /press_conferences/{pressId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(pressId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(pressId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(pressId) &&
+                         incoming().keys().hasAll(['week', 'showName', 'reporterOutlet', 'question', 'userResponse', 'headline', 'mediaReaction', 'prestigeDelta', 'moraleDelta', 'ticketBuzzDelta', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['week', 'showName', 'reporterOutlet', 'question', 'userResponse', 'headline', 'mediaReaction', 'prestigeDelta', 'moraleDelta', 'ticketBuzzDelta', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().week is int && incoming().week >= 1 &&
+                         incoming().showName is string && incoming().showName.size() <= 80 &&
+                         incoming().reporterOutlet is string && incoming().reporterOutlet.size() <= 80 &&
+                         incoming().question is string && incoming().question.size() <= 500 &&
+                         incoming().userResponse is string && incoming().userResponse.size() >= 1 && incoming().userResponse.size() <= 1000 &&
+                         incoming().headline is string && incoming().headline.size() <= 200 &&
+                         incoming().mediaReaction is string && incoming().mediaReaction.size() <= 500 &&
+                         incoming().prestigeDelta is int && incoming().moraleDelta is int && incoming().ticketBuzzDelta is int;
+
+        allow update: if false;
+      }
+
+      match /tournaments/{tournamentId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(tournamentId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(tournamentId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(tournamentId) &&
+                         incoming().keys().hasAll(['year', 'status', 'startWeek', 'blueEntrantIds', 'blueEntrantNames', 'goldEntrantIds', 'goldEntrantNames', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['year', 'status', 'startWeek', 'blueEntrantIds', 'blueEntrantNames', 'goldEntrantIds', 'goldEntrantNames', 'championId', 'championName', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().year is int && incoming().year >= 1 && incoming().year <= 500 &&
+                         incoming().status in ['PLANNED', 'IN_PROGRESS', 'COMPLETE'] &&
+                         incoming().startWeek is int && incoming().startWeek >= 1 &&
+                         incoming().blueEntrantIds is list && incoming().blueEntrantIds.size() <= 6 &&
+                         incoming().blueEntrantNames is list && incoming().blueEntrantNames.size() <= 6 &&
+                         incoming().goldEntrantIds is list && incoming().goldEntrantIds.size() <= 6 &&
+                         incoming().goldEntrantNames is list && incoming().goldEntrantNames.size() <= 6 &&
+                         (!('championId' in incoming()) || (incoming().championId is string && incoming().championId.size() <= 128)) &&
+                         (!('championName' in incoming()) || (incoming().championName is string && incoming().championName.size() <= 60));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(tournamentId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().status in ['PLANNED', 'IN_PROGRESS', 'COMPLETE'] &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'blueEntrantIds', 'blueEntrantNames', 'goldEntrantIds', 'goldEntrantNames', 'championId', 'championName', 'updatedAt']);
+      }
+
+      match /tournament_matches/{matchId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(matchId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(matchId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(matchId) &&
+                         incoming().keys().hasAll(['tournamentId', 'year', 'stage', 'roundNumber', 'scheduledWeek', 'wrestlerAId', 'wrestlerAName', 'wrestlerBId', 'wrestlerBName', 'queuedOnCard', 'completed', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['tournamentId', 'year', 'stage', 'roundNumber', 'scheduledWeek', 'wrestlerAId', 'wrestlerAName', 'wrestlerBId', 'wrestlerBName', 'preselectedWinnerId', 'preselectedWinnerName', 'preselectedFinish', 'queuedOnCard', 'completed', 'actualWinnerId', 'actualWinnerName', 'actualFinish', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().tournamentId is string && incoming().tournamentId.size() >= 1 && incoming().tournamentId.size() <= 128 &&
+                         incoming().year is int && incoming().year >= 1 && incoming().year <= 500 &&
+                         incoming().stage in ['BLUE', 'GOLD', 'SEMIFINAL_1', 'SEMIFINAL_2', 'FINAL'] &&
+                         incoming().roundNumber is int && incoming().roundNumber >= 1 && incoming().roundNumber <= 10 &&
+                         incoming().scheduledWeek is int && incoming().scheduledWeek >= 1 &&
+                         incoming().wrestlerAId is string && incoming().wrestlerAId.size() >= 1 && incoming().wrestlerAId.size() <= 128 &&
+                         incoming().wrestlerAName is string && incoming().wrestlerAName.size() >= 1 && incoming().wrestlerAName.size() <= 60 &&
+                         incoming().wrestlerBId is string && incoming().wrestlerBId.size() >= 1 && incoming().wrestlerBId.size() <= 128 &&
+                         incoming().wrestlerBName is string && incoming().wrestlerBName.size() >= 1 && incoming().wrestlerBName.size() <= 60 &&
+                         incoming().queuedOnCard is bool && incoming().completed is bool;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(matchId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().scheduledWeek is int && incoming().scheduledWeek >= 1 &&
+                         incoming().queuedOnCard is bool && incoming().completed is bool &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['scheduledWeek', 'preselectedWinnerId', 'preselectedWinnerName', 'preselectedFinish', 'queuedOnCard', 'completed', 'actualWinnerId', 'actualWinnerName', 'actualFinish', 'updatedAt']);
+      }
+
+      match /contract_targets/{targetId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(saveId) && isValidId(targetId);
+        allow delete: if isOwner(userId) && isValidId(saveId) && isValidId(targetId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(targetId) &&
+                         incoming().keys().hasAll(['wrestlerId', 'name', 'currentPromotion', 'disposition', 'push', 'division', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'salary', 'expiryWeek', 'status', 'offeredContractType', 'offeredTermWeeks', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['wrestlerId', 'name', 'nickname', 'currentPromotion', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'salary', 'expiryWeek', 'status', 'offeredContractType', 'offeredTermWeeks', 'createdAt', 'updatedAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().wrestlerId is string && incoming().wrestlerId.size() >= 1 && incoming().wrestlerId.size() <= 128 &&
+                         incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 60 &&
+                         incoming().currentPromotion is string && incoming().currentPromotion.size() >= 1 && incoming().currentPromotion.size() <= 20 &&
+                         incoming().disposition in ['FACE', 'HEEL'] &&
+                         incoming().push in ['MAIN_EVENT', 'UPPER_MIDCARD', 'MIDCARD', 'OPENER'] &&
+                         incoming().division in ['HEAVYWEIGHT', 'WOMENS', 'TAG', 'TRIOS'] &&
+                         incoming().brawl is int && incoming().brawl >= 0 && incoming().brawl <= 100 &&
+                         incoming().speed is int && incoming().speed >= 0 && incoming().speed <= 100 &&
+                         incoming().technical is int && incoming().technical >= 0 && incoming().technical <= 100 &&
+                         incoming().charisma is int && incoming().charisma >= 0 && incoming().charisma <= 100 &&
+                         incoming().overness is int && incoming().overness >= 0 && incoming().overness <= 100 &&
+                         incoming().salary is int && incoming().salary >= 0 && incoming().salary <= 10000000 &&
+                         incoming().expiryWeek is int && incoming().expiryWeek >= 1 &&
+                         incoming().status in ['AVAILABLE', 'PRE_SIGNED', 'JOINED_PLAYER', 'RENEWED_BY_RIVAL'] &&
+                         incoming().offeredContractType in ['VERBAL', 'WRITTEN'] &&
+                         incoming().offeredTermWeeks is int && incoming().offeredTermWeeks >= 0 && incoming().offeredTermWeeks <= 240;
+
+        allow update: if isOwner(userId) &&
+                         isValidId(saveId) &&
+                         isValidId(targetId) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().expiryWeek is int && incoming().expiryWeek >= 1 &&
+                         incoming().status in ['AVAILABLE', 'PRE_SIGNED', 'JOINED_PLAYER', 'RENEWED_BY_RIVAL'] &&
+                         incoming().offeredContractType in ['VERBAL', 'WRITTEN'] &&
+                         incoming().offeredTermWeeks is int && incoming().offeredTermWeeks >= 0 && incoming().offeredTermWeeks <= 240 &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['expiryWeek', 'status', 'offeredContractType', 'offeredTermWeeks', 'updatedAt']);
+      }
+    }
+  }
+}
