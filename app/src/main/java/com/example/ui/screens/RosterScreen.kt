@@ -45,11 +45,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.engine.ContractDecisionOutcome
 import com.example.model.ContractType
 import com.example.model.Disposition
 import com.example.model.DivisionType
 import com.example.model.ExpiringContractTarget
+import com.example.model.PromotionSave
 import com.example.model.PushLevel
+import com.example.model.RivalPromotion
 import com.example.model.Wrestler
 import com.example.ui.components.DispositionBadge
 import com.example.ui.components.ScoreBadge
@@ -81,10 +84,13 @@ private enum class RosterFilterMode {
 @Composable
 fun RosterScreen(
     wrestlers: List<Wrestler>,
+    promotionSave: PromotionSave? = null,
     promotionShortName: String,
     promotionCash: Long,
     supportsWrittenContracts: Boolean,
     currentWeek: Long = 1L,
+    rivals: List<RivalPromotion> = emptyList(),
+    isBusy: Boolean = false,
     contractTargets: List<ExpiringContractTarget> = emptyList(),
     onUpdateBooking: (String, Disposition, PushLevel) -> Unit,
     onSignFreeAgent: (Wrestler, ContractType) -> Unit,
@@ -94,8 +100,8 @@ fun RosterScreen(
     onGiveBonus: (Wrestler) -> Unit,
     onCallUpNxt: (Wrestler) -> Unit,
     onAssignToNxt: (Wrestler) -> Unit,
-    onExtendWrittenContract: (Wrestler, Long) -> Unit = { _, _ -> },
-    onPreSignTarget: (ExpiringContractTarget, ContractType) -> Unit = { _, _ -> },
+    onExtendWrittenContract: (Wrestler, Long, Long, Long, PushLevel, (ContractDecisionOutcome) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    onPreSignTarget: (ExpiringContractTarget, ContractType, Long, Long, Long, PushLevel, (ContractDecisionOutcome) -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
     onOpenDatabaseEditor: () -> Unit,
     onEditWrestlerInDatabase: (Wrestler) -> Unit,
     modifier: Modifier = Modifier
@@ -104,6 +110,8 @@ fun RosterScreen(
     var divisionFilter by remember { mutableStateOf<DivisionType?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var selectedWrestler by remember { mutableStateOf<Wrestler?>(null) }
+    var negotiatingWrestler by remember { mutableStateOf<Wrestler?>(null) }
+    var negotiatingTarget by remember { mutableStateOf<ExpiringContractTarget?>(null) }
 
     val hasNxtRoster = remember(wrestlers, promotionShortName) {
         promotionShortName == "WWE" || wrestlers.any { it.isNxtTalent }
@@ -278,8 +286,8 @@ fun RosterScreen(
                     ownWrittenExpiring = ownWritten,
                     rivalTargets = rivalList,
                     onSelectWrestler = { selectedWrestler = it },
-                    onExtendWrittenContract = onExtendWrittenContract,
-                    onPreSignTarget = onPreSignTarget
+                    onNegotiateExtension = { negotiatingWrestler = it },
+                    onNegotiatePreSign = { negotiatingTarget = it }
                 )
             } else if (filteredWrestlers.isEmpty()) {
                 item {
@@ -347,8 +355,9 @@ fun RosterScreen(
                 onConvertContract = { targetType ->
                     onConvertContract(freshWrestler, targetType)
                 },
-                onExtendWrittenContract = { extraWeeks ->
-                    onExtendWrittenContract(freshWrestler, extraWeeks)
+                onNegotiateExtension = {
+                    selectedWrestler = null
+                    negotiatingWrestler = freshWrestler
                 },
                 onRelease = {
                     onReleaseWrestler(freshWrestler)
@@ -370,6 +379,41 @@ fun RosterScreen(
                 }
             )
         }
+    }
+
+    val effectiveSave = promotionSave ?: PromotionSave(
+        shortName = promotionShortName,
+        week = currentWeek,
+        cash = promotionCash,
+        prestige = 80L
+    )
+
+    negotiatingWrestler?.let { targetWrestler ->
+        val freshTarget = wrestlers.firstOrNull { it.id == targetWrestler.id } ?: targetWrestler
+        ExtendContractNegotiationDialog(
+            wrestler = freshTarget,
+            save = effectiveSave,
+            rivals = rivals,
+            roster = wrestlers,
+            isBusy = isBusy,
+            onDismiss = { negotiatingWrestler = null },
+            onSubmitOffer = { extraWeeks, offeredSalary, signingBonus, promisedPush, onResult ->
+                onExtendWrittenContract(freshTarget, extraWeeks, offeredSalary, signingBonus, promisedPush, onResult)
+            }
+        )
+    }
+
+    negotiatingTarget?.let { target ->
+        PreSignTargetNegotiationDialog(
+            target = target,
+            save = effectiveSave,
+            rivals = rivals,
+            isBusy = isBusy,
+            onDismiss = { negotiatingTarget = null },
+            onSubmitOffer = { contractType, termWeeks, offeredSalary, signingBonus, promisedPush, onResult ->
+                onPreSignTarget(target, contractType, termWeeks, offeredSalary, signingBonus, promisedPush, onResult)
+            }
+        )
     }
 }
 

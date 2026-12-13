@@ -13,6 +13,8 @@ import com.example.model.PushLevel
 import com.example.model.RivalPromotion
 import com.example.model.SponsorDeal
 import com.example.model.Wrestler
+import com.example.model.WrestlerAttitude
+import kotlin.math.abs
 
 enum class PromotionCircuit(val label: String) {
     ALL("All"),
@@ -658,6 +660,13 @@ object ModernRosters {
                 charisma = w.charisma,
                 overness = w.overness,
                 salary = w.salary,
+                morale = (52L + (abs(w.name.hashCode()) % 34)).coerceIn(45L, 88L),
+                temperament = w.temperament,
+                attitude = w.attitude,
+                moneyPriority = w.moneyPriority,
+                cardPositionPriority = w.cardPositionPriority,
+                friendshipPriority = w.friendshipPriority,
+                loyaltyPriority = w.loyaltyPriority,
                 expiryWeek = expiryWeek,
                 status = "AVAILABLE",
                 offeredContractType = ContractType.WRITTEN.name,
@@ -688,31 +697,52 @@ object ModernRosters {
         tagPartnerId: String = "",
         tagPartnerName: String = "",
         contractType: ContractType = ContractType.VERBAL
-    ) = Wrestler(
-        id = id,
-        name = name,
-        nickname = nickname,
-        promotionStatus = status,
-        contractType = contractType.name,
-        disposition = disp.name,
-        push = push.name,
-        division = div.name,
-        gimmick = gimmick,
-        finisher = finisher,
-        brawl = brawl.toLong(),
-        speed = speed.toLong(),
-        technical = tech.toLong(),
-        charisma = charisma.toLong(),
-        overness = over.toLong(),
-        stamina = 92L,
-        morale = 84L,
-        temperament = temperament.toLong(),
-        fatigue = fatigue.toLong(),
-        tagChemistry = tagChemistry.toLong(),
-        salary = salary,
-        wins = (over / 10).toLong(),
-        losses = ((100 - over) / 15).toLong(),
-        tagPartnerId = tagPartnerId,
-        tagPartnerName = tagPartnerName
-    )
+    ): Wrestler {
+        val seed = abs(name.hashCode())
+        val resolvedAttitude = when {
+            temperament < 52 -> WrestlerAttitude.EGO_DRIVEN
+            tagPartnerId.isNotBlank() && seed % 3 == 0 -> WrestlerAttitude.LOYALIST
+            push == PushLevel.MAIN_EVENT && seed % 3 == 1 -> WrestlerAttitude.AMBITIOUS
+            seed % 5 == 0 -> WrestlerAttitude.MERCENARY
+            seed % 4 == 0 -> WrestlerAttitude.LOYALIST
+            else -> WrestlerAttitude.PROFESSIONAL
+        }
+        val moneyP = (52 + (seed % 38) + if (resolvedAttitude == WrestlerAttitude.MERCENARY) 12 else 0).coerceIn(25, 98).toLong()
+        val cardP = (54 + ((seed / 3) % 36) + if (push == PushLevel.MAIN_EVENT || resolvedAttitude == WrestlerAttitude.AMBITIOUS) 10 else 0).coerceIn(25, 98).toLong()
+        val friendP = (45 + ((seed / 5) % 40) + if (tagPartnerId.isNotBlank()) 18 else 0).coerceIn(20, 98).toLong()
+        val loyaltyP = (46 + ((seed / 7) % 40) + if (resolvedAttitude == WrestlerAttitude.LOYALIST) 16 else if (resolvedAttitude == WrestlerAttitude.MERCENARY) -15 else 0).coerceIn(15, 98).toLong()
+
+        return Wrestler(
+            id = id,
+            name = name,
+            nickname = nickname,
+            promotionStatus = status,
+            contractType = contractType.name,
+            disposition = disp.name,
+            push = push.name,
+            division = div.name,
+            gimmick = gimmick,
+            finisher = finisher,
+            brawl = brawl.toLong(),
+            speed = speed.toLong(),
+            technical = tech.toLong(),
+            charisma = charisma.toLong(),
+            overness = over.toLong(),
+            stamina = 92L,
+            morale = 84L,
+            temperament = temperament.toLong(),
+            fatigue = fatigue.toLong(),
+            tagChemistry = tagChemistry.toLong(),
+            attitude = resolvedAttitude.name,
+            moneyPriority = moneyP,
+            cardPositionPriority = cardP,
+            friendshipPriority = friendP,
+            loyaltyPriority = loyaltyP,
+            salary = salary,
+            wins = (over / 10).toLong(),
+            losses = ((100 - over) / 15).toLong(),
+            tagPartnerId = tagPartnerId,
+            tagPartnerName = tagPartnerName
+        )
+    }
 }

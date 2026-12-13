@@ -50,6 +50,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -78,6 +79,7 @@ import com.example.model.CardSegment
 import com.example.model.Championship
 import com.example.model.ContinentalClassicMatch
 import com.example.model.ContinentalClassicTournament
+import com.example.model.DivisionType
 import com.example.model.FinishType
 import com.example.model.PromotionSave
 import com.example.model.SegmentKind
@@ -510,10 +512,26 @@ private fun SegmentCard(
                 }
             }
 
-            Text(
-                text = segment.participantNames.joinToString(
+            val participantsLabel = when {
+                segment.participantNames.isEmpty() -> "Open Segment"
+                segment.participantNames.size > 6 -> {
+                    val preview = segment.participantNames.take(5).joinToString(", ")
+                    val remaining = segment.participantNames.size - 5
+                    "${segment.participantNames.size}-Star Field: $preview + $remaining more"
+                }
+                segment.kindEnum == SegmentKind.MATCH &&
+                    ShowSimulatorEngine.isTriosMatch(segment.segmentType) &&
+                    segment.participantNames.size == 6 -> {
+                    val t1 = segment.participantNames.take(3).joinToString(", ")
+                    val t2 = segment.participantNames.drop(3).joinToString(", ")
+                    "$t1 vs. $t2"
+                }
+                else -> segment.participantNames.joinToString(
                     if (segment.kindEnum == SegmentKind.MATCH) " vs. " else " & "
-                ).ifBlank { "Open Segment" },
+                )
+            }
+            Text(
+                text = participantsLabel,
                 style = MaterialTheme.typography.titleMedium,
                 color = TextPrimary
             )
@@ -575,8 +593,50 @@ private fun BookSegmentSheet(
     var expandTitle by remember { mutableStateOf(false) }
     var duration by remember { mutableFloatStateOf(14f) }
     var mainEvent by remember { mutableStateOf(false) }
+    var talentQuery by remember { mutableStateOf("") }
+    var triosDivisionOnly by remember { mutableStateOf(false) }
 
     val typeOptions = if (kind == SegmentKind.MATCH) ShowSimulatorEngine.matchTypes else ShowSimulatorEngine.angleTypes
+    val isBattleRoyale = kind == SegmentKind.MATCH && ShowSimulatorEngine.isBattleRoyale(segmentType)
+    val isTrios = kind == SegmentKind.MATCH && ShowSimulatorEngine.isTriosMatch(segmentType)
+    val maxTalent = if (kind == SegmentKind.MATCH) ShowSimulatorEngine.maxParticipantsFor(segmentType) else 6
+
+    val filteredRoster = remember(activeRoster, talentQuery, triosDivisionOnly, isTrios) {
+        activeRoster.filter { w ->
+            val matchesQuery = talentQuery.isBlank() ||
+                w.name.contains(talentQuery, ignoreCase = true) ||
+                w.divisionEnum.label.contains(talentQuery, ignoreCase = true)
+            val matchesTrios = !isTrios || !triosDivisionOnly || w.divisionEnum == DivisionType.TRIOS
+            matchesQuery && matchesTrios
+        }
+    }
+
+    fun applyTypeSelection(newType: String) {
+        segmentType = newType
+        val newMax = if (kind == SegmentKind.MATCH) ShowSimulatorEngine.maxParticipantsFor(newType) else 6
+        while (selectedParticipants.size > newMax) {
+            selectedParticipants.removeAt(selectedParticipants.lastIndex)
+        }
+        if (selectedWinner != null && selectedParticipants.none { it.id == selectedWinner?.id }) {
+            selectedWinner = selectedParticipants.firstOrNull()
+        }
+        if (kind == SegmentKind.MATCH && ShowSimulatorEngine.isBattleRoyale(newType)) {
+            finishType = FinishType.ELIMINATION
+            if (duration < 20f) duration = 24f
+        } else if (kind == SegmentKind.MATCH && finishType == FinishType.ELIMINATION) {
+            finishType = FinishType.CLEAN_PIN
+        }
+        if (!ShowSimulatorEngine.isTriosMatch(newType)) {
+            triosDivisionOnly = false
+        }
+    }
+
+    fun fillEntrants(pool: List<Wrestler>, targetDuration: Float) {
+        selectedParticipants.clear()
+        selectedParticipants.addAll(pool)
+        selectedWinner = selectedParticipants.firstOrNull()
+        duration = targetDuration
+    }
 
     Column(
         modifier = Modifier
@@ -593,8 +653,9 @@ private fun BookSegmentSheet(
                     selected = kind == k,
                     onClick = {
                         kind = k
-                        segmentType = if (k == SegmentKind.MATCH) ShowSimulatorEngine.matchTypes.first() else ShowSimulatorEngine.angleTypes.first()
+                        val defaultType = if (k == SegmentKind.MATCH) ShowSimulatorEngine.matchTypes.first() else ShowSimulatorEngine.angleTypes.first()
                         finishType = if (k == SegmentKind.MATCH) FinishType.CLEAN_PIN else FinishType.PROMO
+                        applyTypeSelection(defaultType)
                     },
                     label = { Text(k.label) },
                     colors = FilterChipDefaults.filterChipColors(
@@ -607,33 +668,140 @@ private fun BookSegmentSheet(
 
         // Segment Type Dropdown
         Box {
-            OutlinedButton(onClick = { expandType = true }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { expandType = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("segment_type_dropdown")
+            ) {
                 Text("Format: $segmentType")
             }
             DropdownMenu(expanded = expandType, onDismissRequest = { expandType = false }) {
                 typeOptions.forEach { t ->
-                    DropdownMenuItem(text = { Text(t) }, onClick = { segmentType = t; expandType = false })
+                    DropdownMenuItem(
+                        text = { Text(t) },
+                        onClick = {
+                            applyTypeSelection(t)
+                            expandType = false
+                        }
+                    )
                 }
             }
         }
 
-        Text("Select Talent (${selectedParticipants.size}/6)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-        if (segmentType.contains("Trios", ignoreCase = true) ||
-            segmentType == "Blood & Guts" ||
-            segmentType == "Anarchy in the Arena" ||
-            segmentType == "Stadium Stampede"
-        ) {
+        Text("Select Talent (${selectedParticipants.size}/$maxTalent)", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+
+        if (isBattleRoyale) {
             Text(
-                text = "Tip: Select up to 6 competitors for Trios or Faction Warfare ($segmentType).",
+                text = "Select 10–30 entrants for $segmentType or auto-fill top stars below.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ChampionshipGold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(10, 20, 30).forEach { count ->
+                    val actualCount = minOf(count, activeRoster.size)
+                    if (actualCount >= 2) {
+                        FilterChip(
+                            selected = selectedParticipants.size == actualCount,
+                            onClick = {
+                                val topPool = activeRoster.sortedByDescending { it.overness }.take(actualCount)
+                                fillEntrants(topPool, if (count >= 30) 32f else if (count >= 20) 25f else 20f)
+                            },
+                            label = { Text("Fill $actualCount") },
+                            modifier = Modifier.testTag("br_fill_$count")
+                        )
+                    }
+                }
+                val womensPool = activeRoster.filter { it.divisionEnum == DivisionType.WOMENS }.sortedByDescending { it.overness }.take(30)
+                if (womensPool.size >= 4) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { fillEntrants(womensPool, 22f) },
+                        label = { Text("Women's (${womensPool.size})") },
+                        modifier = Modifier.testTag("br_fill_womens")
+                    )
+                }
+                if (selectedParticipants.isNotEmpty()) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            selectedParticipants.clear()
+                            selectedWinner = null
+                        },
+                        label = { Text("Clear") },
+                        modifier = Modifier.testTag("br_clear")
+                    )
+                }
+            }
+        } else if (isTrios) {
+            Text(
+                text = "Pick 6 competitors: Slots 1–3 form Trio 1 vs. Slots 4–6 (Trio 2).",
+                style = MaterialTheme.typography.bodySmall,
+                color = ChampionshipGold
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (activeRoster.size >= 6) {
+                    FilterChip(
+                        selected = selectedParticipants.size == 6,
+                        onClick = {
+                            val triosFirst = activeRoster
+                                .sortedWith(compareByDescending<Wrestler> { it.divisionEnum == DivisionType.TRIOS }.thenByDescending { it.overness })
+                                .take(6)
+                            fillEntrants(triosFirst, 18f)
+                        },
+                        label = { Text("Auto-Pick 6 (3v3)") },
+                        modifier = Modifier.testTag("trios_auto_fill")
+                    )
+                }
+                FilterChip(
+                    selected = triosDivisionOnly,
+                    onClick = { triosDivisionOnly = !triosDivisionOnly },
+                    label = { Text("Trios Div Only") },
+                    modifier = Modifier.testTag("trios_filter_chip")
+                )
+                if (selectedParticipants.isNotEmpty()) {
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            selectedParticipants.clear()
+                            selectedWinner = null
+                        },
+                        label = { Text("Clear") },
+                        modifier = Modifier.testTag("trios_clear")
+                    )
+                }
+            }
+        } else if (segmentType in listOf("Blood & Guts", "Anarchy in the Arena", "Stadium Stampede")) {
+            Text(
+                text = "Tip: Select up to 6 competitors for Faction Warfare ($segmentType).",
                 style = MaterialTheme.typography.bodySmall,
                 color = ChampionshipGold
             )
         }
+
+        if (activeRoster.size > 12) {
+            OutlinedTextField(
+                value = talentQuery,
+                onValueChange = { talentQuery = it },
+                placeholder = { Text("Filter roster by name or division...") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("book_segment_talent_search")
+            )
+        }
+
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            activeRoster.forEach { w ->
+            filteredRoster.forEach { w ->
                 val isSelected = selectedParticipants.any { it.id == w.id }
                 FilterChip(
                     selected = isSelected,
@@ -641,7 +809,7 @@ private fun BookSegmentSheet(
                         if (isSelected) {
                             selectedParticipants.removeAll { it.id == w.id }
                             if (selectedWinner?.id == w.id) selectedWinner = selectedParticipants.firstOrNull()
-                        } else if (selectedParticipants.size < 6) {
+                        } else if (selectedParticipants.size < maxTalent) {
                             selectedParticipants.add(w)
                             if (selectedWinner == null) selectedWinner = w
                         }
@@ -651,30 +819,55 @@ private fun BookSegmentSheet(
             }
         }
 
-        if (selectedParticipants.isNotEmpty()) {
-            val isTag = segmentType.contains("Tag", ignoreCase = true) || segmentType.contains("Trios", ignoreCase = true)
-            val chemHint = if (kind == SegmentKind.MATCH && selectedParticipants.size >= 2) {
-                val hasTagPartners = selectedParticipants.any { a ->
-                    selectedParticipants.any { b -> b.id != a.id && (a.tagPartnerId == b.id || b.tagPartnerId == a.id) }
+        if (isTrios && selectedParticipants.size >= 4) {
+            val trio1 = selectedParticipants.take(3).joinToString(", ") { it.name }
+            val trio2 = selectedParticipants.drop(3).joinToString(", ") { it.name }
+            Surface(
+                color = ArenaElevated,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, ChampionshipGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("3V3 TRIOS LINEUP", style = MaterialTheme.typography.labelMedium, color = ChampionshipGold)
+                    Text("Trio 1: $trio1", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                    Text("Trio 2: $trio2", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
                 }
-                val pairs = mutableListOf<Int>()
-                for (i in 0 until selectedParticipants.size) {
-                    for (j in i + 1 until selectedParticipants.size) {
-                        pairs.add(ShowSimulatorEngine.computePairwiseChemistry(selectedParticipants[i], selectedParticipants[j], isTag))
+            }
+        }
+
+        if (selectedParticipants.isNotEmpty()) {
+            val isTag = segmentType.contains("Tag", ignoreCase = true) || isTrios
+            val chemHint = when {
+                isBattleRoyale && selectedParticipants.size >= 2 -> {
+                    val topStar = selectedParticipants.maxByOrNull { it.overness }?.name ?: "Top Star"
+                    "Battle Royale Draw: ${selectedParticipants.size} entrants, headlined by $topStar."
+                }
+                kind == SegmentKind.MATCH && selectedParticipants.size >= 2 -> {
+                    val hasTagPartners = selectedParticipants.any { a ->
+                        selectedParticipants.any { b -> b.id != a.id && (a.tagPartnerId == b.id || b.tagPartnerId == a.id) }
+                    }
+                    val pairs = mutableListOf<Int>()
+                    for (i in 0 until selectedParticipants.size) {
+                        for (j in i + 1 until selectedParticipants.size) {
+                            pairs.add(ShowSimulatorEngine.computePairwiseChemistry(selectedParticipants[i], selectedParticipants[j], isTag))
+                        }
+                    }
+                    val avgChem = pairs.average()
+                    when {
+                        hasTagPartners && isTag -> "Signature Tag Synergy: Proven tag partners will elevate this bout."
+                        hasTagPartners -> "Natural Rivalry Chemistry: Familiar partners know each other's timing."
+                        avgChem >= 4.5 -> "Scout Chemistry Hint: Strong natural ring chemistry expected."
+                        avgChem <= -2.5 -> "Scout Chemistry Hint: Styles may clash — awkward chemistry risk."
+                        else -> "Scout Chemistry Hint: Balanced matchup chemistry."
                     }
                 }
-                val avgChem = pairs.average()
-                when {
-                    hasTagPartners && isTag -> "Signature Tag Synergy: Proven tag partners will elevate this bout."
-                    hasTagPartners -> "Natural Rivalry Chemistry: Familiar partners know each other's timing."
-                    avgChem >= 4.5 -> "Scout Chemistry Hint: Strong natural ring chemistry expected."
-                    avgChem <= -2.5 -> "Scout Chemistry Hint: Styles may clash — awkward chemistry risk."
-                    else -> "Scout Chemistry Hint: Balanced matchup chemistry."
-                }
-            } else null
+                else -> null
+            }
 
-            val wornStars = selectedParticipants.filter { it.fatigue >= 55L }.map { it.name }
-            val tenseStars = selectedParticipants.filter { it.backstageVibeLabel in listOf("Volatile", "Unhappy") }.map { it.name }
+            val wornStars = if (isBattleRoyale) emptyList() else selectedParticipants.filter { it.fatigue >= 55L }.map { it.name }
+            val tenseStars = if (isBattleRoyale) emptyList() else selectedParticipants.filter { it.backstageVibeLabel in listOf("Volatile", "Unhappy") }.map { it.name }
 
             if (chemHint != null || wornStars.isNotEmpty() || tenseStars.isNotEmpty()) {
                 Surface(
@@ -721,6 +914,33 @@ private fun BookSegmentSheet(
                 color = if (finishType == FinishType.DRAW) WarningAmber else TextPrimary
             )
             if (finishType != FinishType.DRAW) {
+                if (isTrios && selectedParticipants.size == 6) {
+                    val trio1Anchor = selectedParticipants.first()
+                    val trio2Anchor = selectedParticipants[3]
+                    val trio1Ids = selectedParticipants.take(3).map { it.id }.toSet()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = selectedWinner?.id in trio1Ids,
+                            onClick = { selectedWinner = trio1Anchor },
+                            label = { Text("Win: Trio 1") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = RingEmerald,
+                                selectedLabelColor = ArenaObsidian
+                            ),
+                            modifier = Modifier.testTag("trios_win_team_1")
+                        )
+                        FilterChip(
+                            selected = selectedWinner?.id !in trio1Ids && selectedWinner != null,
+                            onClick = { selectedWinner = trio2Anchor },
+                            label = { Text("Win: Trio 2") },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = RingEmerald,
+                                selectedLabelColor = ArenaObsidian
+                            ),
+                            modifier = Modifier.testTag("trios_win_team_2")
+                        )
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     selectedParticipants.forEach { w ->
                         FilterChip(

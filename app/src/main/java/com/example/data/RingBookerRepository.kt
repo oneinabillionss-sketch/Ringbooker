@@ -275,7 +275,7 @@ class RingBookerRepository(
                             it.name.contains(targetName, ignoreCase = true) ||
                                 targetName.contains(it.name, ignoreCase = true)
                         }
-                }.distinctBy { it.id }.take(6)
+                }.distinctBy { it.id }.take(30)
 
                 val winner = if (prop.kind == SegmentKind.MATCH) {
                     matchedParticipants.firstOrNull { it.name.equals(prop.winnerName, ignoreCase = true) }
@@ -961,8 +961,17 @@ class RingBookerRepository(
         save: PromotionSave,
         wrestler: Wrestler,
         extraWeeks: Long,
-        signingFee: Long
-    ): Result<Long> = tournamentRepository.extendWrittenContract(save, wrestler, extraWeeks, signingFee)
+        signingFee: Long,
+        newSalary: Long = wrestler.salary,
+        newPush: PushLevel = wrestler.pushEnum
+    ): Result<Long> = tournamentRepository.extendWrittenContract(
+        save = save,
+        wrestler = wrestler,
+        extraWeeks = extraWeeks,
+        signingFee = signingFee,
+        newSalary = newSalary,
+        newPush = newPush
+    )
 
     suspend fun preSignExpiringTarget(
         save: PromotionSave,
@@ -970,8 +979,17 @@ class RingBookerRepository(
         existingWrestlers: List<Wrestler>,
         contractType: ContractType,
         termWeeks: Long,
-        signingBonus: Long
+        signingBonus: Long,
+        offeredSalary: Long = target.salary,
+        promisedPush: PushLevel = PushLevel.fromRaw(target.push)
     ): Result<Boolean> = tournamentRepository.preSignExpiringTarget(
-        save, target, existingWrestlers, contractType, termWeeks, signingBonus
+        save = save,
+        target = target,
+        existingWrestlers = existingWrestlers,
+        contractType = contractType,
+        termWeeks = termWeeks,
+        signingBonus = signingBonus,
+        offeredSalary = offeredSalary,
+        promisedPush = promisedPush
     )
 }

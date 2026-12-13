@@ -72,12 +72,26 @@ enum class SegmentKind(val label: String) {
     }
 }
 
+enum class WrestlerAttitude(val label: String, val summary: String) {
+    PROFESSIONAL("Professional", "Balanced pro who responds to steady morale and fair terms."),
+    AMBITIOUS("Ambitious", "Chases Main Event spotlight, championships, and high prestige."),
+    MERCENARY("Mercenary", "Prioritizes maximum weekly pay and signing bonuses."),
+    LOYALIST("Loyalist", "Deeply values company loyalty and locker-room friendships."),
+    EGO_DRIVEN("Ego-Driven", "High pride — demands top billing and pushes back fast when unhappy.");
+
+    companion object {
+        fun fromRaw(raw: String): WrestlerAttitude =
+            entries.firstOrNull { it.name == raw } ?: PROFESSIONAL
+    }
+}
+
 enum class FinishType(val label: String) {
     CLEAN_PIN("Clean Pinfall"),
     SUBMISSION("Submission"),
     ROLL_UP("Flash Roll-Up"),
     DQ("Disqualification"),
     INTERFERENCE("Outside Interference"),
+    ELIMINATION("Over-the-Top Elimination"),
     DRAW("Time Limit Draw"),
     PROMO("Promo / Segment");
 
@@ -176,6 +190,11 @@ data class Wrestler(
     val temperament: Long = 75L, // Hidden backstage temperament (0..100)
     val fatigue: Long = 10L, // Hidden cumulative ring fatigue (0..100)
     val tagChemistry: Long = 72L, // Hidden tag-team chemistry aptitude (0..100)
+    val attitude: String = WrestlerAttitude.PROFESSIONAL.name, // Hidden backstage/contract attitude
+    val moneyPriority: Long = 65L, // Hidden contract weight: money (0..100)
+    val cardPositionPriority: Long = 70L, // Hidden contract weight: card position/push (0..100)
+    val friendshipPriority: Long = 60L, // Hidden contract weight: friendships/tag allies (0..100)
+    val loyaltyPriority: Long = 65L, // Hidden contract weight: promotion loyalty (0..100)
     val salary: Long = 5_000L,
     val wins: Long = 0L,
     val losses: Long = 0L,
@@ -192,6 +211,7 @@ data class Wrestler(
     val dispositionEnum: Disposition get() = Disposition.fromRaw(disposition)
     val pushEnum: PushLevel get() = PushLevel.fromRaw(push)
     val divisionEnum: DivisionType get() = DivisionType.fromRaw(division)
+    val attitudeEnum: WrestlerAttitude get() = WrestlerAttitude.fromRaw(attitude)
     val isActiveRoster: Boolean get() = promotionStatus == "ACTIVE"
     val isNxtTalent: Boolean get() = isActiveRoster && brandStatus == "NXT"
     val canCompeteOnShow: Boolean get() = isActiveRoster && brandStatus != "NXT"
@@ -243,6 +263,11 @@ data class Wrestler(
         "temperament" to temperament,
         "fatigue" to fatigue,
         "tagChemistry" to tagChemistry,
+        "attitude" to attitude,
+        "moneyPriority" to moneyPriority,
+        "cardPositionPriority" to cardPositionPriority,
+        "friendshipPriority" to friendshipPriority,
+        "loyaltyPriority" to loyaltyPriority,
         "salary" to salary,
         "wins" to wins,
         "losses" to losses,
@@ -343,8 +368,8 @@ data class CardSegment(
         "orderIndex" to orderIndex,
         "kind" to kind,
         "segmentType" to segmentType,
-        "participantIds" to participantIds.take(6),
-        "participantNames" to participantNames.take(6),
+        "participantIds" to participantIds.take(30),
+        "participantNames" to participantNames.take(30),
         "winnerId" to winnerId,
         "winnerName" to winnerName,
         "finishType" to finishType,

@@ -63,14 +63,14 @@ class BookingAssistantRepository {
                             values = listOf("MATCH", "ANGLE"),
                             description = "Whether the segment is a MATCH or an ANGLE"
                         ),
-                        "segmentType" to Schema.string(description = "Match stipulation or angle format, e.g. Singles Match, Tag Team Match, Trios Match, Anarchy in the Arena, Stadium Stampede, Blood & Guts, Texas Death Match, Steel Cage Match, In-Ring Promo"),
+                        "segmentType" to Schema.string(description = "Match stipulation or angle format, e.g. Singles Match, Tag Team Match, Trios Match, 6-Person Trios Tag, Trios Tornado Tag, Battle Royale, Over-the-Top Battle Royale, Casino Battle Royale, Royal Rumble, Anarchy in the Arena, Stadium Stampede, Blood & Guts, Texas Death Match, Steel Cage Match, In-Ring Promo"),
                         "participantNames" to Schema.array(
                             items = Schema.string(),
-                            description = "Exact wrestler names from the active roster (2-6 for matches like Trios or Blood & Guts, 1-3 for angles)"
+                            description = "Exact wrestler names from active roster (2 for Singles, 4 for Tag, 6 for Trios/Blood & Guts, 10-30 for Battle Royale/Rumble, 1-3 for angles)"
                         ),
                         "winnerName" to Schema.string(description = "Exact name of the winning wrestler for MATCH segments, or empty string for ANGLE"),
                         "finishType" to Schema.enumeration(
-                            values = listOf("CLEAN_PIN", "SUBMISSION", "ROLL_UP", "DQ", "INTERFERENCE", "DRAW", "PROMO"),
+                            values = listOf("CLEAN_PIN", "SUBMISSION", "ROLL_UP", "DQ", "INTERFERENCE", "ELIMINATION", "DRAW", "PROMO"),
                             description = "Match finish or PROMO for angles"
                         ),
                         "titleName" to Schema.string(description = "Exact championship name if on the line, otherwise empty string"),

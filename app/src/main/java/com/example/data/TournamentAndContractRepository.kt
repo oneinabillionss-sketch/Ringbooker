@@ -8,6 +8,7 @@ import com.example.model.ContractType
 import com.example.model.ExpiringContractTarget
 import com.example.model.FinishType
 import com.example.model.PromotionSave
+import com.example.model.PushLevel
 import com.example.model.Wrestler
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -235,12 +236,17 @@ class TournamentAndContractRepository(
         save: PromotionSave,
         wrestler: Wrestler,
         extraWeeks: Long,
-        signingFee: Long
+        signingFee: Long,
+        newSalary: Long = wrestler.salary,
+        newPush: PushLevel = wrestler.pushEnum
     ): Result<Long> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/saves/${save.id}/wrestlers/${wrestler.id}"
         return try {
             if (!save.supportsWrittenContracts) {
                 return Result.failure(IllegalArgumentException("Written contracts are exclusive to WWE/NXT and AEW."))
+            }
+            if (!wrestler.isInNegotiationWindow(save.week)) {
+                return Result.failure(IllegalStateException("Contract extensions are only available 3 months (12 weeks) before expiry."))
             }
             val uid = requireUserId()
             val saveRef = saveDoc(uid, save.id)
@@ -255,6 +261,8 @@ class TournamentAndContractRepository(
                 mapOf(
                     "contractType" to ContractType.WRITTEN.name,
                     "contractExpiryWeek" to newExpiry,
+                    "salary" to newSalary.coerceIn(0L, 10_000_000L),
+                    "push" to newPush.name,
                     "morale" to (wrestler.morale + 10L).coerceAtMost(100L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -284,7 +292,9 @@ class TournamentAndContractRepository(
         existingWrestlers: List<Wrestler>,
         contractType: ContractType,
         termWeeks: Long,
-        signingBonus: Long
+        signingBonus: Long,
+        offeredSalary: Long = target.salary,
+        promisedPush: PushLevel = PushLevel.fromRaw(target.push)
     ): Result<Boolean> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/saves/${save.id}/contract_targets/${target.id}"
         return try {
@@ -297,6 +307,7 @@ class TournamentAndContractRepository(
             } else {
                 ContractType.VERBAL
             }
+            val cleanSalary = offeredSalary.coerceIn(0L, 10_000_000L)
             val saveRef = saveDoc(uid, save.id)
             val targetRef = saveRef.collection("contract_targets").document(target.id)
             path = targetRef.path
@@ -323,8 +334,16 @@ class TournamentAndContractRepository(
                             "brandStatus" to "MAIN",
                             "contractType" to resolvedType.name,
                             "contractExpiryWeek" to newExpiry,
+                            "salary" to cleanSalary,
+                            "push" to promisedPush.name,
                             "morale" to 92L,
                             "fatigue" to 6L,
+                            "temperament" to target.temperament,
+                            "attitude" to target.attitude,
+                            "moneyPriority" to target.moneyPriority,
+                            "cardPositionPriority" to target.cardPositionPriority,
+                            "friendshipPriority" to target.friendshipPriority,
+                            "loyaltyPriority" to target.loyaltyPriority,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -337,7 +356,7 @@ class TournamentAndContractRepository(
                         promotionStatus = "ACTIVE",
                         contractType = resolvedType.name,
                         disposition = target.disposition,
-                        push = target.push,
+                        push = promisedPush.name,
                         division = target.division,
                         gimmick = target.gimmick,
                         finisher = target.finisher,
@@ -348,10 +367,15 @@ class TournamentAndContractRepository(
                         overness = target.overness,
                         stamina = 95L,
                         morale = 92L,
-                        temperament = 82L,
+                        temperament = target.temperament,
                         fatigue = 6L,
                         tagChemistry = 78L,
-                        salary = target.salary,
+                        attitude = target.attitude,
+                        moneyPriority = target.moneyPriority,
+                        cardPositionPriority = target.cardPositionPriority,
+                        friendshipPriority = target.friendshipPriority,
+                        loyaltyPriority = target.loyaltyPriority,
+                        salary = cleanSalary,
                         brandStatus = "MAIN",
                         contractExpiryWeek = newExpiry
                     )

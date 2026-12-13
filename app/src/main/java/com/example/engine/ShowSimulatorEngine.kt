@@ -35,6 +35,10 @@ object ShowSimulatorEngine {
         "Trios Tornado Tag",
         "Triple Threat",
         "Fatal 4-Way",
+        "Battle Royale",
+        "Over-the-Top Battle Royale",
+        "Casino Battle Royale",
+        "Royal Rumble",
         "No DQ Street Fight",
         "Steel Cage Match",
         "Ladder Match",
@@ -44,6 +48,16 @@ object ShowSimulatorEngine {
         "Texas Death Match",
         "30-Min Iron Man"
     )
+
+    fun isTriosMatch(segmentType: String): Boolean =
+        segmentType.contains("Trios", ignoreCase = true)
+
+    fun isBattleRoyale(segmentType: String): Boolean =
+        segmentType.contains("Battle Royale", ignoreCase = true) ||
+            segmentType.contains("Rumble", ignoreCase = true)
+
+    fun maxParticipantsFor(segmentType: String): Int =
+        if (isBattleRoyale(segmentType)) 30 else 6
 
     val angleTypes = listOf(
         "In-Ring Promo",
@@ -204,6 +218,18 @@ object ShowSimulatorEngine {
             }
 
             // Update participant stamina, hidden fatigue, overness, morale, wins/losses
+            val isBattleRoyaleMatch = segment.kindEnum == SegmentKind.MATCH && isBattleRoyale(segment.segmentType)
+            val isTriosTeamMatch = segment.kindEnum == SegmentKind.MATCH &&
+                isTriosMatch(segment.segmentType) &&
+                participants.size == 6 &&
+                segment.winnerId.isNotBlank() &&
+                segment.finishEnum != FinishType.DRAW
+            val triosWinningTeamIds: Set<String> = if (isTriosTeamMatch) {
+                val firstTrio = participants.take(3).map { it.id }.toSet()
+                val secondTrio = participants.drop(3).map { it.id }.toSet()
+                if (segment.winnerId in firstTrio) firstTrio else secondTrio
+            } else emptySet()
+
             participants.forEach { p ->
                 val current = wrestlerMap[p.id] ?: p
                 val isMatch = segment.kindEnum == SegmentKind.MATCH
@@ -218,22 +244,28 @@ object ShowSimulatorEngine {
                     "Texas Death Match"
                 )
                 val extraToll = if (segment.segmentType in listOf("Anarchy in the Arena", "Stadium Stampede", "Blood & Guts", "Texas Death Match")) 3L else 0L
-                val staminaCost = if (isMatch) {
-                    (segment.durationMinutes / 2L + 8L + if (isHardcore) 5L + extraToll else 0L).coerceIn(8L, 32L)
-                } else {
-                    2L
+                val staminaCost = when {
+                    !isMatch -> 2L
+                    isBattleRoyaleMatch -> (segment.durationMinutes / 3L + 6L).coerceIn(8L, 18L)
+                    else -> (segment.durationMinutes / 2L + 8L + if (isHardcore) 5L + extraToll else 0L).coerceIn(8L, 32L)
                 }
-                val fatigueGain = if (isMatch) {
-                    (8L + (segment.durationMinutes / 3L) + if (isHardcore) 8L + extraToll else 0L).coerceIn(8L, 28L)
-                } else {
-                    -3L // Promo/angle nights let minor bruises heal
+                val fatigueGain = when {
+                    !isMatch -> -3L // Promo/angle nights let minor bruises heal
+                    isBattleRoyaleMatch -> (6L + (segment.durationMinutes / 4L)).coerceIn(6L, 14L)
+                    else -> (8L + (segment.durationMinutes / 3L) + if (isHardcore) 8L + extraToll else 0L).coerceIn(8L, 28L)
                 }
 
-                val isWinner = isMatch && current.id == segment.winnerId
+                val isWinner = isMatch && (current.id == segment.winnerId || current.id in triosWinningTeamIds)
                 if (isWinner) winnerIds.add(current.id)
-                val isLoser = isMatch && segment.winnerId.isNotBlank() && current.id != segment.winnerId && segment.finishEnum != FinishType.DRAW
+                val isLoser = isMatch &&
+                    !isBattleRoyaleMatch &&
+                    segment.winnerId.isNotBlank() &&
+                    !isWinner &&
+                    segment.finishEnum != FinishType.DRAW
 
                 val overDelta = when {
+                    isBattleRoyaleMatch && isWinner -> 3L
+                    isBattleRoyaleMatch -> if (result.overallScore >= 85) 1L else 0L
                     result.overallScore >= 85 && isWinner -> 2L
                     result.overallScore >= 82 -> 1L
                     result.overallScore < 55 && isLoser -> -2L
@@ -250,9 +282,15 @@ object ShowSimulatorEngine {
                 } else 0L
 
                 val moraleDelta = when {
+                    isBattleRoyaleMatch && isWinner -> 6L + if (segment.mainEvent) 2L else 0L
+                    isBattleRoyaleMatch -> 1L
                     isWinner -> 4L + if (segment.mainEvent) 2L else 0L
                     isLoser -> egoPenalty
                     else -> if (segment.mainEvent) 3L else 1L
+                }
+
+                if (isBattleRoyaleMatch && isWinner && participants.size >= 10) {
+                    backstageEvents.add("Battle Royale Triumph: ${current.name} outlasted ${participants.size - 1} rivals in ${segment.segmentType}!")
                 }
 
                 if (isLoser && segment.finishEnum == FinishType.CLEAN_PIN && current.temperament < 50L && current.overness >= 85L) {
@@ -567,14 +605,22 @@ object ShowSimulatorEngine {
             )
         }
 
-        val avgOver = participants.map { it.overness }.average()
-        val avgCharisma = participants.map { it.charisma }.average()
-        val avgBrawl = participants.map { it.brawl }.average()
-        val avgSpeed = participants.map { it.speed }.average()
-        val avgTech = participants.map { it.technical }.average()
-        val avgMorale = participants.map { it.morale }.average()
-        val minStamina = participants.minOf { it.stamina }
-        val maxFatigue = participants.maxOf { it.fatigue }
+        val isBattleRoyale = segment.kindEnum == SegmentKind.MATCH && isBattleRoyale(segment.segmentType)
+        val isTrios = segment.kindEnum == SegmentKind.MATCH && isTriosMatch(segment.segmentType)
+        val statPool = if (isBattleRoyale && participants.size > 8) {
+            participants.sortedByDescending { it.overness }.take(8)
+        } else {
+            participants
+        }
+
+        val avgOver = statPool.map { it.overness }.average()
+        val avgCharisma = statPool.map { it.charisma }.average()
+        val avgBrawl = statPool.map { it.brawl }.average()
+        val avgSpeed = statPool.map { it.speed }.average()
+        val avgTech = statPool.map { it.technical }.average()
+        val avgMorale = statPool.map { it.morale }.average()
+        val minStamina = statPool.minOf { it.stamina }
+        val maxFatigue = statPool.maxOf { it.fatigue }
 
         val hasFaceAndHeel = participants.any { it.dispositionEnum == Disposition.FACE } &&
             participants.any { it.dispositionEnum == Disposition.HEEL }
@@ -601,8 +647,8 @@ object ShowSimulatorEngine {
         if (segment.mainEvent) crowd += 3.0
 
         // Morale & Temperament influence
-        val unmotivated = participants.firstOrNull { it.morale < 48L && it.temperament < 55L }
-        val lockerLeader = participants.firstOrNull { it.temperament >= 88L && it.morale >= 80L }
+        val unmotivated = statPool.firstOrNull { it.morale < 48L && it.temperament < 55L }
+        val lockerLeader = statPool.firstOrNull { it.temperament >= 88L && it.morale >= 80L }
 
         // Match / Segment Quality
         var quality = if (segment.kindEnum == SegmentKind.ANGLE) {
@@ -626,8 +672,24 @@ object ShowSimulatorEngine {
                 "30-Min Iron Man" -> q += (avgTech - 70.0) * 0.30 + 3.0
                 "Triple Threat", "Fatal 4-Way" -> q += 3.0
                 "Trios Match", "6-Person Trios Tag", "Trios Tornado Tag" -> {
-                    q += (avgSpeed - 68.0) * 0.22 + 3.5
+                    q += (avgSpeed - 68.0) * 0.22 + 3.5 + if (participants.size == 6) 2.5 else 0.0
+                    if (participants.size == 6) crowd += 2.0
                     notes.add("Rapid-fire trios tags kept the pace blistering from bell to bell.")
+                }
+                "Battle Royale", "Over-the-Top Battle Royale" -> {
+                    crowd += 6.5 + (participants.size / 10.0).coerceAtMost(3.5)
+                    q += 3.0 + if (participants.size >= 15) 2.0 else 0.0
+                    notes.add("${participants.size}-competitor over-the-top chaos kept the arena on its feet!")
+                }
+                "Casino Battle Royale" -> {
+                    crowd += 7.5 + (participants.size / 10.0).coerceAtMost(3.5)
+                    q += 3.5 + if (participants.size >= 15) 2.5 else 0.0
+                    notes.add("Suit-draw staggered entrances fueled nonstop Casino Battle Royale eliminations!")
+                }
+                "Royal Rumble" -> {
+                    crowd += 9.0 + (participants.size / 10.0).coerceAtMost(4.5)
+                    q += 4.5 + if (participants.size >= 25) 3.0 else if (participants.size >= 15) 1.5 else 0.0
+                    notes.add("Countdown buzzer drama and surprise eliminations made this Royal Rumble electric!")
                 }
                 "Anarchy in the Arena" -> {
                     crowd += 6.5
@@ -651,11 +713,11 @@ object ShowSimulatorEngine {
                 }
             }
 
-            // Pairwise & Tag-Team Chemistry calculation
+            // Pairwise & Tag-Team Chemistry calculation (skipped for 10-30 star Battle Royales)
             val isTag = segment.segmentType.contains("Tag", ignoreCase = true) ||
-                segment.segmentType.contains("Trios", ignoreCase = true) ||
+                isTrios ||
                 segment.segmentType in listOf("Blood & Guts", "Anarchy in the Arena", "Stadium Stampede")
-            if (participants.size >= 2) {
+            if (participants.size >= 2 && !isBattleRoyale) {
                 val pairScores = mutableListOf<Int>()
                 for (i in 0 until participants.size) {
                     for (j in i + 1 until participants.size) {
@@ -684,6 +746,12 @@ object ShowSimulatorEngine {
             val isC2Bout = ContinentalClassicEngine.extractC2MatchId(segment.aiNotes) != null
             when (segment.finishEnum) {
                 FinishType.CLEAN_PIN, FinishType.SUBMISSION -> q += 3.5
+                FinishType.ELIMINATION -> {
+                    q += 3.5
+                    if (isBattleRoyale) {
+                        notes.add("Dramatic final over-the-top-rope elimination sealed the win!")
+                    }
+                }
                 FinishType.DRAW -> {
                     if (isC2Bout) {
                         q += 2.5
@@ -711,7 +779,7 @@ object ShowSimulatorEngine {
             if (maxFatigue >= 65L) {
                 val fatiguePenalty = ((maxFatigue - 55L) / 4.0).coerceIn(3.0, 11.0)
                 q -= fatiguePenalty
-                val tiredStar = participants.maxByOrNull { it.fatigue }?.name ?: "Talent"
+                val tiredStar = statPool.maxByOrNull { it.fatigue }?.name ?: "Talent"
                 notes.add("Hidden wear-and-tear weighed on $tiredStar's timing.")
             }
             q
@@ -736,11 +804,23 @@ object ShowSimulatorEngine {
         if (overall >= 88) {
             notes.add("Show-stealer! Fans chanted 'This is awesome' throughout.")
         } else if (notes.isEmpty()) {
-            notes.add("Solid work from ${participants.joinToString(" & ") { it.name }}.")
+            notes.add("Solid work from ${statPool.joinToString(" & ") { it.name }}.")
         }
 
         val titleLabel = buildString {
-            append(participants.joinToString(" vs. ") { it.name })
+            when {
+                isBattleRoyale || participants.size > 6 -> append("${participants.size}-Star ${segment.segmentType}")
+                isTrios && participants.size == 6 -> {
+                    val t1 = participants.take(3).joinToString(", ") { it.name }
+                    val t2 = participants.drop(3).joinToString(", ") { it.name }
+                    append("$t1 vs. $t2")
+                }
+                else -> append(
+                    participants.joinToString(
+                        if (segment.kindEnum == SegmentKind.MATCH) " vs. " else " & "
+                    ) { it.name }
+                )
+            }
             if (title != null) append(" • ${title.shortName}")
         }
 

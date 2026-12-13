@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.ModernRosters
 import com.example.engine.ContinentalClassicEngine
+import com.example.engine.ContractNegotiationEngine
 import com.example.engine.ShowSimulatorEngine
 import com.example.model.CalendarUtils
 import com.example.model.CardSegment
@@ -10,8 +11,11 @@ import com.example.model.DivisionType
 import com.example.model.ExpiringContractTarget
 import com.example.model.FinishType
 import com.example.model.PromotionSave
+import com.example.model.PushLevel
+import com.example.model.RivalPromotion
 import com.example.model.SegmentKind
 import com.example.model.Wrestler
+import com.example.model.WrestlerAttitude
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -246,4 +250,273 @@ class TournamentAndContractsTest {
         assertEquals(69L, expOutcome.newlyJoinedWrestlers.first().contractExpiryWeek)
         assertEquals("JOINED_PLAYER", expOutcome.updatedTargets.first().status)
     }
+
+    @Test
+    fun `trios match awards wins to all 3 members of winning trio and losses to opposing 3`() {
+        val bundle = ModernRosters.buildSeededCareer("aew", "user_1", aiAggressiveness = 65)
+        val active = bundle.wrestlers.filter { it.canCompeteOnShow }.take(6)
+        val trio1 = active.take(3)
+        val trio2 = active.drop(3)
+
+        val segTrios = CardSegment(
+            id = "seg_trios_team",
+            orderIndex = 0,
+            kind = SegmentKind.MATCH.name,
+            segmentType = "Trios Match",
+            participantIds = active.map { it.id },
+            participantNames = active.map { it.name },
+            winnerId = trio1[1].id,
+            winnerName = trio1[1].name,
+            finishType = FinishType.CLEAN_PIN.name,
+            durationMinutes = 16L,
+            mainEvent = false
+        )
+
+        val outcome = ShowSimulatorEngine.simulateShow(
+            save = bundle.save,
+            segments = listOf(segTrios),
+            wrestlers = bundle.wrestlers,
+            titles = bundle.titles,
+            feuds = bundle.feuds
+        )
+        val byId = outcome.updatedWrestlers.associateBy { it.id }
+
+        trio1.forEach { member ->
+            val updated = byId[member.id]!!
+            assertEquals("Winning trio member ${member.name} should get +1 win", member.wins + 1L, updated.wins)
+            assertEquals(member.losses, updated.losses)
+        }
+        trio2.forEach { member ->
+            val updated = byId[member.id]!!
+            assertEquals(member.wins, updated.wins)
+            assertEquals("Losing trio member ${member.name} should get +1 loss", member.losses + 1L, updated.losses)
+        }
+        assertTrue(outcome.report.segmentResults.first().title.contains(" vs. "))
+    }
+
+    @Test
+    fun `battle royale formats support up to 30 entrants with ELIMINATION finish and no pinfall losses`() {
+        val brTypes = listOf(
+            "Battle Royale",
+            "Over-the-Top Battle Royale",
+            "Casino Battle Royale",
+            "Royal Rumble"
+        )
+        brTypes.forEach { format ->
+            assertTrue("Missing Battle Royale type: $format", format in ShowSimulatorEngine.matchTypes)
+            assertTrue(ShowSimulatorEngine.isBattleRoyale(format))
+            assertEquals(30, ShowSimulatorEngine.maxParticipantsFor(format))
+        }
+
+        val bundle = ModernRosters.buildSeededCareer("wwe", "user_1", aiAggressiveness = 65)
+        val entrants = bundle.wrestlers.filter { it.canCompeteOnShow }.take(25)
+        assertTrue("WWE should have >= 25 active wrestlers for Royal Rumble", entrants.size >= 25)
+
+        val winner = entrants.first()
+        val rumble = CardSegment(
+            id = "seg_rumble",
+            orderIndex = 0,
+            kind = SegmentKind.MATCH.name,
+            segmentType = "Royal Rumble",
+            participantIds = entrants.map { it.id },
+            participantNames = entrants.map { it.name },
+            winnerId = winner.id,
+            winnerName = winner.name,
+            finishType = FinishType.ELIMINATION.name,
+            durationMinutes = 32L,
+            mainEvent = true
+        )
+
+        val payload = rumble.toCreateMap()
+        @Suppress("UNCHECKED_CAST")
+        val savedIds = payload["participantIds"] as List<String>
+        assertEquals(entrants.size, savedIds.size)
+
+        val outcome = ShowSimulatorEngine.simulateShow(
+            save = bundle.save,
+            segments = listOf(rumble),
+            wrestlers = bundle.wrestlers,
+            titles = bundle.titles,
+            feuds = bundle.feuds
+        )
+        val byId = outcome.updatedWrestlers.associateBy { it.id }
+
+        val updatedWinner = byId[winner.id]!!
+        assertEquals(winner.wins + 1L, updatedWinner.wins)
+        assertTrue(updatedWinner.overness >= winner.overness)
+
+        entrants.drop(1).forEach { eliminated ->
+            val updated = byId[eliminated.id]!!
+            assertEquals("Eliminated Battle Royale entrants should not get pinfall losses", eliminated.losses, updated.losses)
+            assertTrue("Eliminated entrants should not lose morale", updated.morale >= eliminated.morale)
+        }
+        assertTrue(outcome.report.segmentResults.first().title.startsWith("${entrants.size}-Star Royal Rumble"))
+    }
+
+    @Test
+    fun `ContractNegotiationEngine locks written extensions until 3 months before expiry`() {
+        val save = PromotionSave(shortName = "WWE", prestige = 88L, week = 2L)
+        val star = Wrestler(
+            id = "w_locked",
+            name = "Locked Champion",
+            promotionStatus = "ACTIVE",
+            contractType = ContractType.WRITTEN.name,
+            contractExpiryWeek = 20L,
+            morale = 95L,
+            salary = 35_000L
+        )
+        val rivals = listOf(RivalPromotion(id = "aew", name = "AEW", shortName = "AEW", prestige = 86L, aggressiveness = 80L))
+        val competing = ContractNegotiationEngine.generateCompetingOffers(star, save, rivals)
+
+        val lockedResult = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = star,
+            save = save,
+            roster = listOf(star),
+            competingOffers = competing,
+            offeredWeeklySalary = 50_000L,
+            offeredSigningBonus = 100_000L,
+            promisedPush = PushLevel.MAIN_EVENT,
+            termWeeks = 48L
+        )
+        assertFalse("Extensions must be locked outside 12-week window", lockedResult.accepted)
+        assertTrue(lockedResult.headline.contains("Week 8"))
+
+        val unlockedResult = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = star,
+            save = save.copy(week = 8L),
+            roster = listOf(star),
+            competingOffers = competing,
+            offeredWeeklySalary = 38_000L,
+            offeredSigningBonus = 76_000L,
+            promisedPush = PushLevel.MAIN_EVENT,
+            termWeeks = 48L
+        )
+        assertTrue("Extensions must unlock inside 12-week window", unlockedResult.accepted)
+    }
+
+    @Test
+    fun `ContractNegotiationEngine uses Morale as main driver when weighing competing offers`() {
+        val save = PromotionSave(shortName = "AEW", prestige = 85L, week = 10L)
+        val rivals = listOf(
+            RivalPromotion(id = "wwe", name = "World Wrestling Entertainment", shortName = "WWE", prestige = 90L, aggressiveness = 82L, cash = 20_000_000L),
+            RivalPromotion(id = "njpw", name = "New Japan Pro-Wrestling", shortName = "NJPW", prestige = 80L, aggressiveness = 65L, cash = 4_000_000L)
+        )
+        val baseStar = Wrestler(
+            id = "w_morale_test",
+            name = "Apex Star",
+            promotionStatus = "ACTIVE",
+            contractType = ContractType.WRITTEN.name,
+            contractExpiryWeek = 16L,
+            push = PushLevel.UPPER_MIDCARD.name,
+            overness = 86L,
+            salary = 30_000L,
+            attitude = WrestlerAttitude.PROFESSIONAL.name
+        )
+        val competing = ContractNegotiationEngine.generateCompetingOffers(baseStar, save, rivals)
+        assertTrue("Rivals should present competing offers", competing.isNotEmpty())
+
+        val highMoraleOutcome = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = baseStar.copy(morale = 90L),
+            save = save,
+            roster = listOf(baseStar),
+            competingOffers = competing,
+            offeredWeeklySalary = 33_000L,
+            offeredSigningBonus = 60_000L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+        val lowMoraleOutcome = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = baseStar.copy(morale = 30L),
+            save = save,
+            roster = listOf(baseStar),
+            competingOffers = competing,
+            offeredWeeklySalary = 33_000L,
+            offeredSigningBonus = 60_000L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+        assertTrue("High morale should favor accepting extension", highMoraleOutcome.accepted)
+        assertFalse("Very low morale should reject modest offer against aggressive rival bids", lowMoraleOutcome.accepted)
+        assertTrue(highMoraleOutcome.playerScore > lowMoraleOutcome.playerScore)
+    }
+
+    @Test
+    fun `ContractNegotiationEngine weighs hidden attitude and personal priorities`() {
+        val save = PromotionSave(shortName = "WWE", prestige = 88L, week = 12L)
+        val rivals = listOf(
+            RivalPromotion(id = "aew", name = "All Elite Wrestling", shortName = "AEW", prestige = 86L, aggressiveness = 88L, cash = 15_000_000L)
+        )
+        val partner = Wrestler(
+            id = "ally_1",
+            name = "Trusted Partner",
+            promotionStatus = "ACTIVE",
+            temperament = 90L,
+            morale = 85L
+        )
+        val mercenary = Wrestler(
+            id = "w_merc",
+            name = "Cash Hunter",
+            promotionStatus = "ACTIVE",
+            contractType = ContractType.WRITTEN.name,
+            contractExpiryWeek = 18L,
+            push = PushLevel.UPPER_MIDCARD.name,
+            overness = 88L,
+            morale = 64L,
+            salary = 30_000L,
+            attitude = WrestlerAttitude.MERCENARY.name,
+            moneyPriority = 98L,
+            cardPositionPriority = 55L,
+            friendshipPriority = 20L,
+            loyaltyPriority = 15L
+        )
+        val loyalist = mercenary.copy(
+            id = "w_loyal",
+            name = "Company Heart",
+            attitude = WrestlerAttitude.LOYALIST.name,
+            tagPartnerId = partner.id,
+            tagPartnerName = partner.name,
+            wins = 12L,
+            moneyPriority = 30L,
+            cardPositionPriority = 55L,
+            friendshipPriority = 95L,
+            loyaltyPriority = 98L
+        )
+        val competing = ContractNegotiationEngine.generateCompetingOffers(mercenary, save, rivals)
+
+        val mercLowPay = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = mercenary,
+            save = save,
+            roster = listOf(mercenary, partner),
+            competingOffers = competing,
+            offeredWeeklySalary = 27_000L,
+            offeredSigningBonus = 0L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+        val mercBigPay = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = mercenary,
+            save = save,
+            roster = listOf(mercenary, partner),
+            competingOffers = competing,
+            offeredWeeklySalary = 52_000L,
+            offeredSigningBonus = 150_000L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+        val loyalSamePay = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = loyalist,
+            save = save,
+            roster = listOf(loyalist, partner),
+            competingOffers = competing,
+            offeredWeeklySalary = 27_000L,
+            offeredSigningBonus = 0L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+
+        assertFalse("Mercenary should walk when underbid by rival", mercLowPay.accepted)
+        assertTrue("Mercenary should re-sign when paid above rival market", mercBigPay.accepted)
+        assertTrue("Loyalist with tag partner & high loyalty should re-sign on modest offer", loyalSamePay.accepted)
+    }
 }
+

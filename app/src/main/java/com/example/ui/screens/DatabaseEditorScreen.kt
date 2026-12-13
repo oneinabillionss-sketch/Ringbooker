@@ -358,6 +358,7 @@ private fun WrestlersDatabaseTab(
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 TagPill("OVR ${w.overness}", ArenaElevated, ChampionshipGold)
+                                TagPill(w.attitudeEnum.label, ArenaElevated, FaceCyan)
                                 TagPill(w.contractTypeEnum.label.uppercase(), ArenaElevated, if (w.isWrittenContract && supportsWrittenContracts) RingEmerald else FaceCyan)
                                 TagPill(formatCurrency(w.salary), ArenaElevated, TextMuted)
                             }

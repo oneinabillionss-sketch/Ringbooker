@@ -9,6 +9,7 @@ import com.example.model.PromotionSave
 import com.example.model.PromotionStyle
 import com.example.model.PushLevel
 import com.example.model.Wrestler
+import com.example.model.WrestlerAttitude
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -117,6 +118,11 @@ class DatabaseEditorRepository(
                         "temperament" to clean.temperament,
                         "fatigue" to clean.fatigue,
                         "tagChemistry" to clean.tagChemistry,
+                        "attitude" to clean.attitude,
+                        "moneyPriority" to clean.moneyPriority,
+                        "cardPositionPriority" to clean.cardPositionPriority,
+                        "friendshipPriority" to clean.friendshipPriority,
+                        "loyaltyPriority" to clean.loyaltyPriority,
                         "salary" to clean.salary,
                         "wins" to clean.wins,
                         "losses" to clean.losses,
@@ -279,6 +285,11 @@ class DatabaseEditorRepository(
                 temperament = wrestler.temperament.coerceIn(0L, 100L),
                 fatigue = wrestler.fatigue.coerceIn(0L, 100L),
                 tagChemistry = wrestler.tagChemistry.coerceIn(0L, 100L),
+                attitude = WrestlerAttitude.fromRaw(wrestler.attitude).name,
+                moneyPriority = wrestler.moneyPriority.coerceIn(0L, 100L),
+                cardPositionPriority = wrestler.cardPositionPriority.coerceIn(0L, 100L),
+                friendshipPriority = wrestler.friendshipPriority.coerceIn(0L, 100L),
+                loyaltyPriority = wrestler.loyaltyPriority.coerceIn(0L, 100L),
                 salary = wrestler.salary.coerceIn(0L, 10_000_000L),
                 wins = wrestler.wins.coerceAtLeast(0L),
                 losses = wrestler.losses.coerceAtLeast(0L),

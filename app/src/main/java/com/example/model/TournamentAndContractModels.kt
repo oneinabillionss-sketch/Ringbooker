@@ -154,6 +154,13 @@ data class ExpiringContractTarget(
     val technical: Long = 80L,
     val charisma: Long = 80L,
     val overness: Long = 80L,
+    val morale: Long = 64L,
+    val temperament: Long = 75L,
+    val attitude: String = WrestlerAttitude.PROFESSIONAL.name,
+    val moneyPriority: Long = 65L,
+    val cardPositionPriority: Long = 70L,
+    val friendshipPriority: Long = 60L,
+    val loyaltyPriority: Long = 65L,
     val salary: Long = 28_000L,
     val expiryWeek: Long = 10L,
     val status: String = "AVAILABLE", // AVAILABLE, PRE_SIGNED, JOINED_PLAYER, RENEWED_BY_RIVAL
@@ -162,6 +169,8 @@ data class ExpiringContractTarget(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val attitudeEnum: WrestlerAttitude get() = WrestlerAttitude.fromRaw(attitude)
+
     fun canNegotiate(currentWeek: Long): Boolean =
         status == "AVAILABLE" && (expiryWeek - currentWeek) <= CalendarUtils.NEGOTIATION_WINDOW_WEEKS
 
@@ -185,6 +194,13 @@ data class ExpiringContractTarget(
         "technical" to technical,
         "charisma" to charisma,
         "overness" to overness,
+        "morale" to morale,
+        "temperament" to temperament,
+        "attitude" to attitude,
+        "moneyPriority" to moneyPriority,
+        "cardPositionPriority" to cardPositionPriority,
+        "friendshipPriority" to friendshipPriority,
+        "loyaltyPriority" to loyaltyPriority,
         "salary" to salary,
         "expiryWeek" to expiryWeek,
         "status" to status,

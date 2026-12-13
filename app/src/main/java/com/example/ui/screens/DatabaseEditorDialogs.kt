@@ -52,6 +52,7 @@ import com.example.model.Disposition
 import com.example.model.DivisionType
 import com.example.model.PushLevel
 import com.example.model.Wrestler
+import com.example.model.WrestlerAttitude
 import com.example.ui.theme.ArenaCard
 import com.example.ui.theme.ArenaElevated
 import com.example.ui.theme.ArenaObsidian
@@ -104,6 +105,11 @@ fun WrestlerDatabaseEditorDialog(
     var temperament by remember { mutableFloatStateOf(initial.temperament.toFloat()) }
     var fatigue by remember { mutableFloatStateOf(initial.fatigue.toFloat()) }
     var tagChemistry by remember { mutableFloatStateOf(initial.tagChemistry.toFloat()) }
+    var attitude by remember { mutableStateOf(initial.attitudeEnum) }
+    var moneyPriority by remember { mutableFloatStateOf(initial.moneyPriority.toFloat()) }
+    var cardPositionPriority by remember { mutableFloatStateOf(initial.cardPositionPriority.toFloat()) }
+    var friendshipPriority by remember { mutableFloatStateOf(initial.friendshipPriority.toFloat()) }
+    var loyaltyPriority by remember { mutableFloatStateOf(initial.loyaltyPriority.toFloat()) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Dialog(
@@ -309,10 +315,32 @@ fun WrestlerDatabaseEditorDialog(
                     DbStatSlider("Morale", morale, RingEmerald) { morale = it }
 
                     HorizontalDivider(color = ArenaOutline)
-                    Text("Backstage & Chemistry Attributes", style = MaterialTheme.typography.labelLarge, color = FaceCyan)
-                    DbStatSlider("Temperament", temperament, FaceCyan) { temperament = it }
-                    DbStatSlider("Ring Wear (Fatigue)", fatigue, RingCrimsonLight) { fatigue = it }
-                    DbStatSlider("Tag Chemistry", tagChemistry, RingEmerald) { tagChemistry = it }
+                    Text("Hidden Backstage & Ring Attributes", style = MaterialTheme.typography.labelLarge, color = FaceCyan)
+                    DbStatSlider("Temperament", temperament, FaceCyan, testTag = "db_temperament") { temperament = it }
+                    DbStatSlider("Ring Wear (Fatigue)", fatigue, RingCrimsonLight, testTag = "db_fatigue") { fatigue = it }
+                    DbStatSlider("Tag Chemistry", tagChemistry, RingEmerald, testTag = "db_tag_chemistry") { tagChemistry = it }
+
+                    HorizontalDivider(color = ArenaOutline)
+                    Text("Hidden Attitude & Contract Values", style = MaterialTheme.typography.labelLarge, color = ChampionshipGold)
+                    Text(
+                        text = attitude.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        WrestlerAttitude.entries.forEach { option ->
+                            FilterChip(
+                                selected = attitude == option,
+                                onClick = { attitude = option },
+                                label = { Text(option.label) },
+                                modifier = Modifier.testTag("db_attitude_${option.name.lowercase()}")
+                            )
+                        }
+                    }
+                    DbStatSlider("Money Priority", moneyPriority, ChampionshipGold, testTag = "db_money_priority") { moneyPriority = it }
+                    DbStatSlider("Card Position Priority", cardPositionPriority, FaceCyan, testTag = "db_card_priority") { cardPositionPriority = it }
+                    DbStatSlider("Friendships Priority", friendshipPriority, RingEmerald, testTag = "db_friendship_priority") { friendshipPriority = it }
+                    DbStatSlider("Loyalty Priority", loyaltyPriority, RingEmerald, testTag = "db_loyalty_priority") { loyaltyPriority = it }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -354,6 +382,11 @@ fun WrestlerDatabaseEditorDialog(
                                 temperament = temperament.roundToInt().toLong(),
                                 fatigue = fatigue.roundToInt().toLong(),
                                 tagChemistry = tagChemistry.roundToInt().toLong(),
+                                attitude = attitude.name,
+                                moneyPriority = moneyPriority.roundToInt().toLong(),
+                                cardPositionPriority = cardPositionPriority.roundToInt().toLong(),
+                                friendshipPriority = friendshipPriority.roundToInt().toLong(),
+                                loyaltyPriority = loyaltyPriority.roundToInt().toLong(),
                                 salary = (salaryText.toLongOrNull() ?: initial.salary).coerceIn(0L, 10_000_000L),
                                 contractExpiryWeek = if (status == "ACTIVE" && supportsWrittenContracts && contractType == ContractType.WRITTEN) {
                                     (expiryWeekText.toLongOrNull() ?: initial.contractExpiryWeek).coerceAtLeast(0L)
@@ -565,6 +598,7 @@ fun DbStatSlider(
     label: String,
     value: Float,
     accent: Color,
+    testTag: String? = null,
     onValueChange: (Float) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -587,7 +621,8 @@ fun DbStatSlider(
                 thumbColor = accent,
                 activeTrackColor = accent,
                 inactiveTrackColor = ArenaElevated
-            )
+            ),
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier
         )
     }
 }

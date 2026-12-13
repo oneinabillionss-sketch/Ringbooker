@@ -357,9 +357,11 @@ object ContinentalClassicEngine {
 
         // 1. Check active player Written contracts for open 3-month window or expiration
         var windowAlerts = 0
+        val dummySave = com.example.model.PromotionSave(shortName = "PLAYER", prestige = 85L)
         updatedWrestlers.values.filter { it.isActiveRoster && it.isWrittenContract && it.contractExpiryWeek > 0L }.forEach { w ->
             if (w.contractExpiryWeek <= completedWeek) {
-                val poachedByRival = maxRivalAggr >= 76L && w.overness >= 82L && Random.nextInt(100) < 35
+                val topOffer = ContractNegotiationEngine.generateCompetingOffers(w, dummySave, rivals, maxOffers = 1).firstOrNull()
+                val poachedByRival = maxRivalAggr >= 76L && (w.overness >= 82L || w.morale < 55L) && Random.nextInt(100) < 40
                 updatedWrestlers[w.id] = w.copy(
                     promotionStatus = "FREE_AGENT",
                     contractType = ContractType.VERBAL.name,
@@ -370,14 +372,16 @@ object ContinentalClassicEngine {
                 updatedTitles.values.filter { it.holderId == w.id }.forEach { t ->
                     updatedTitles[t.id] = t.copy(holderId = "", holderName = "Vacant", defenses = 0L)
                 }
-                if (poachedByRival) {
+                if (poachedByRival && topOffer != null) {
+                    events.add("Contract Expired: ${w.name}'s Written deal ended and ${topOffer.promotionShortName} immediately entered aggressive talks!")
+                } else if (poachedByRival) {
                     events.add("Contract Expired: ${w.name}'s Written contract expired and rival scouts immediately entered bidding!")
                 } else {
                     events.add("Contract Expired: ${w.name} departed the active roster to Free Agency after their Written deal ended.")
                 }
             } else if (w.isInNegotiationWindow(nextWeek) && windowAlerts < 2) {
                 val left = w.weeksUntilExpiry(nextWeek)
-                events.add("Contract Window Open: ${w.name}'s Written deal expires in $left wks — anyone can negotiate!")
+                events.add("Contract Window Open: ${w.name}'s Written deal expires in $left wks — 3-month negotiation window is open!")
                 windowAlerts++
             }
         }
@@ -407,9 +411,14 @@ object ContinentalClassicEngine {
                         overness = target.overness,
                         stamina = 95L,
                         morale = 92L,
-                        temperament = 82L,
+                        temperament = target.temperament,
                         fatigue = 5L,
                         tagChemistry = 78L,
+                        attitude = target.attitude,
+                        moneyPriority = target.moneyPriority,
+                        cardPositionPriority = target.cardPositionPriority,
+                        friendshipPriority = target.friendshipPriority,
+                        loyaltyPriority = target.loyaltyPriority,
                         salary = target.salary,
                         brandStatus = "MAIN",
                         contractExpiryWeek = newExpiry
@@ -423,6 +432,14 @@ object ContinentalClassicEngine {
                             brandStatus = "MAIN",
                             morale = 92L,
                             fatigue = 5L,
+                            temperament = target.temperament,
+                            attitude = target.attitude,
+                            moneyPriority = target.moneyPriority,
+                            cardPositionPriority = target.cardPositionPriority,
+                            friendshipPriority = target.friendshipPriority,
+                            loyaltyPriority = target.loyaltyPriority,
+                            salary = target.salary,
+                            push = target.push,
                             contractExpiryWeek = newExpiry
                         )
                         updatedWrestlers[merged.id] = merged

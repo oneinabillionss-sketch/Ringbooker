@@ -49,8 +49,8 @@ fun LazyListScope.expiringContractsContent(
     ownWrittenExpiring: List<Wrestler>,
     rivalTargets: List<ExpiringContractTarget>,
     onSelectWrestler: (Wrestler) -> Unit,
-    onExtendWrittenContract: (Wrestler, Long) -> Unit,
-    onPreSignTarget: (ExpiringContractTarget, ContractType) -> Unit
+    onNegotiateExtension: (Wrestler) -> Unit,
+    onNegotiatePreSign: (ExpiringContractTarget) -> Unit
 ) {
     item {
         Card(
@@ -67,7 +67,7 @@ fun LazyListScope.expiringContractsContent(
                     color = ChampionshipGold
                 )
                 Text(
-                    text = "Written contracts are exclusive until 12 weeks (3 months) before expiration. Inside that final 3-month window, stars can negotiate & sign pre-deals with any promotion.",
+                    text = "Written extensions unlock only 3 months (12 weeks) before expiration. Stars weigh Morale first, then Money, Card Position, Friendships, Loyalty & rival offers.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -87,8 +87,7 @@ fun LazyListScope.expiringContractsContent(
         items(ownWrittenExpiring, key = { "own_${it.id}" }) { w ->
             val inWindow = w.isInNegotiationWindow(currentWeek)
             val weeksLeft = w.weeksUntilExpiry(currentWeek)
-            val fee24 = (w.salary * 1L).coerceAtLeast(10_000L)
-            val fee48 = (w.salary * 2L).coerceAtLeast(10_000L)
+            val opensWeek = (w.contractExpiryWeek - 12L).coerceAtLeast(1L)
             Card(
                 colors = CardDefaults.cardColors(containerColor = ArenaCard),
                 shape = MaterialTheme.shapes.medium,
@@ -106,36 +105,39 @@ fun LazyListScope.expiringContractsContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(w.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                text = "${formatCurrency(w.salary)}/wk • Expires Week ${w.contractExpiryWeek} ($weeksLeft wks left)",
+                                text = "${formatCurrency(w.salary)}/wk • Morale ${w.morale}/100 • Expires Wk ${w.contractExpiryWeek} ($weeksLeft wks left)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (inWindow) WarningAmber else TextSecondary
                             )
                         }
                         TagPill(
-                            text = if (inWindow) "OPEN TO RIVALS" else "LOCKED",
+                            text = if (inWindow) "OPEN 3-MO WINDOW" else "LOCKED",
                             containerColor = ArenaElevated,
-                            contentColor = if (inWindow) RingCrimsonLight else RingEmerald
+                            contentColor = if (inWindow) WarningAmber else RingEmerald
                         )
                     }
                     if (supportsWrittenContracts) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { onExtendWrittenContract(w, 24L) },
-                                enabled = promotionCash >= fee24,
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) {
-                                Text("+24 Wks (${formatCurrency(fee24)})", maxLines = 1)
-                            }
+                        if (inWindow) {
                             Button(
-                                onClick = { onExtendWrittenContract(w, 48L) },
-                                enabled = promotionCash >= fee48,
+                                onClick = { onNegotiateExtension(w) },
                                 colors = ButtonDefaults.buttonColors(containerColor = ChampionshipGold, contentColor = ArenaObsidian),
-                                modifier = Modifier.weight(1f).height(48.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("negotiate_extension_${w.id}")
                             ) {
-                                Text("+48 Wks (${formatCurrency(fee48)})", maxLines = 1)
+                                Text("Weigh Rival Offers & Negotiate Extension", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = {},
+                                enabled = false,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("locked_extension_${w.id}")
+                            ) {
+                                Text("Extension Unlocks Wk $opensWeek (${(weeksLeft - 12L).coerceAtLeast(1L)} wks away)")
                             }
                         }
                     }
@@ -170,8 +172,6 @@ fun LazyListScope.expiringContractsContent(
     } else {
         items(rivalTargets, key = { it.id }) { target ->
             val canPoach = target.canNegotiate(currentWeek)
-            val writtenBonus = target.salary * 2L
-            val verbalBonus = target.salary
             Card(
                 colors = CardDefaults.cardColors(containerColor = ArenaCard),
                 shape = MaterialTheme.shapes.medium,
@@ -197,7 +197,7 @@ fun LazyListScope.expiringContractsContent(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(target.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                             Text(
-                                text = "${target.currentPromotion} • OVR ${target.overness} • ${formatCurrency(target.salary)}/wk",
+                                text = "${target.currentPromotion} • OVR ${target.overness} • Morale ${target.morale} • ${formatCurrency(target.salary)}/wk",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -239,29 +239,15 @@ fun LazyListScope.expiringContractsContent(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = WarningAmber
                             )
-                            @OptIn(ExperimentalLayoutApi::class)
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            Button(
+                                onClick = { onNegotiatePreSign(target) },
+                                colors = ButtonDefaults.buttonColors(containerColor = RingEmerald, contentColor = ArenaObsidian),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("negotiate_presign_${target.id}")
                             ) {
-                                if (supportsWrittenContracts) {
-                                    Button(
-                                        onClick = { onPreSignTarget(target, ContractType.WRITTEN) },
-                                        enabled = promotionCash >= writtenBonus,
-                                        colors = ButtonDefaults.buttonColors(containerColor = RingEmerald, contentColor = ArenaObsidian),
-                                        modifier = Modifier.height(48.dp).testTag("presign_written_${target.id}")
-                                    ) {
-                                        Text("Pre-Sign Written (${formatCurrency(writtenBonus)})", fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                OutlinedButton(
-                                    onClick = { onPreSignTarget(target, ContractType.VERBAL) },
-                                    enabled = promotionCash >= verbalBonus,
-                                    modifier = Modifier.height(48.dp).testTag("presign_verbal_${target.id}")
-                                ) {
-                                    Text("Pre-Sign Verbal (${formatCurrency(verbalBonus)})")
-                                }
+                                Text("Open Pre-Sign Contract Talks", fontWeight = FontWeight.Bold)
                             }
                         }
                         else -> {

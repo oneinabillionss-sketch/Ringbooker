@@ -63,7 +63,7 @@ fun WrestlerDetailSheet(
     onUpdateBooking: (Disposition, PushLevel) -> Unit,
     onSignFreeAgent: (ContractType) -> Unit,
     onConvertContract: (ContractType) -> Unit,
-    onExtendWrittenContract: ((Long) -> Unit)? = null,
+    onNegotiateExtension: (() -> Unit)? = null,
     onRelease: () -> Unit,
     onGrantRest: () -> Unit,
     onGiveBonus: () -> Unit,
@@ -256,27 +256,30 @@ fun WrestlerDetailSheet(
                                 modifier = Modifier.testTag("contract_chip_written")
                             )
                         }
-                        if (wrestler.isWrittenContract && onExtendWrittenContract != null) {
-                            val fee24 = wrestler.salary.coerceAtLeast(10_000L)
-                            val fee48 = (wrestler.salary * 2L).coerceAtLeast(10_000L)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { onExtendWrittenContract(24L) },
-                                    enabled = promotionCash >= fee24,
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("extend_24_button")
-                                ) {
-                                    Text("Extend +24w", maxLines = 1)
-                                }
+                        if (wrestler.isWrittenContract && wrestler.contractExpiryWeek > 0L && onNegotiateExtension != null) {
+                            val inWindow = wrestler.isInNegotiationWindow(currentWeek)
+                            val opensWeek = (wrestler.contractExpiryWeek - 12L).coerceAtLeast(1L)
+                            if (inWindow) {
                                 Button(
-                                    onClick = { onExtendWrittenContract(48L) },
-                                    enabled = promotionCash >= fee48,
+                                    onClick = onNegotiateExtension,
                                     colors = ButtonDefaults.buttonColors(containerColor = ChampionshipGold, contentColor = ArenaObsidian),
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("extend_48_button")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("detail_negotiate_extension_button")
                                 ) {
-                                    Text("Extend +48w", maxLines = 1)
+                                    Text("Negotiate Extension & Rival Offers (Morale ${wrestler.morale})")
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = {},
+                                    enabled = false,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("detail_extension_locked_button")
+                                ) {
+                                    Text("Extension Locked Until Wk $opensWeek (3-Mo Rule)")
                                 }
                             }
                         }

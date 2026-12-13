@@ -463,10 +463,13 @@ private fun RingBookerAuthenticatedShell(currentUserId: String) {
 
                                     BookerTab.ROSTER -> RosterScreen(
                                         wrestlers = careerData.wrestlers,
+                                        promotionSave = activeSave,
                                         promotionShortName = activeSave.shortName,
                                         promotionCash = activeSave.cash,
                                         supportsWrittenContracts = activeSave.supportsWrittenContracts,
                                         currentWeek = activeSave.week,
+                                        rivals = careerData.rivals,
+                                        isBusy = isBusy,
                                         contractTargets = careerData.contractTargets,
                                         onUpdateBooking = viewModel::updateWrestlerBooking,
                                         onSignFreeAgent = viewModel::signFreeAgent,

@@ -53,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.engine.ShowSimulatorEngine
 import com.example.model.AiCardProposal
 import com.example.model.ChatMessage
 import com.example.model.PromotionSave
@@ -318,8 +319,21 @@ private fun AutoBookCardPane(
                                 TagPill(seg.segmentType, ArenaElevated, FaceCyan)
                                 TagPill("${seg.durationMinutes}m", ArenaElevated, TextMuted)
                             }
+                            val formattedParticipants = when {
+                                seg.participantNames.size > 6 -> {
+                                    val preview = seg.participantNames.take(5).joinToString(", ")
+                                    val extra = seg.participantNames.size - 5
+                                    "${seg.participantNames.size}-Star Field: $preview + $extra more"
+                                }
+                                seg.kind == SegmentKind.MATCH &&
+                                    ShowSimulatorEngine.isTriosMatch(seg.segmentType) &&
+                                    seg.participantNames.size == 6 -> {
+                                    "${seg.participantNames.take(3).joinToString(", ")} vs. ${seg.participantNames.drop(3).joinToString(", ")}"
+                                }
+                                else -> seg.participantNames.joinToString(if (seg.kind == SegmentKind.MATCH) " vs. " else " & ")
+                            }
                             Text(
-                                text = seg.participantNames.joinToString(if (seg.kind == SegmentKind.MATCH) " vs. " else " & "),
+                                text = formattedParticipants,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary
                             )

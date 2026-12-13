@@ -646,5 +646,131 @@ test("Owner can manage TRIOS division, contractExpiryWeek, Continental Classic t
   await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("saves").doc(SAVE_ID).collection("contract_targets").get());
 });
 
+test("CardSegment allows 20-entrant Battle Royale with ELIMINATION finish and rejects 31 entrants", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const saveRef = aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc(SAVE_ID);
+  const now = new Date(Date.now() - 1000);
 
+  await assertSucceeds(saveRef.set(validSavePayload(ALICE_UID)));
 
+  const ids20 = Array.from({ length: 20 }, (_, i) => `star_${i + 1}`);
+  const names20 = Array.from({ length: 20 }, (_, i) => `Star ${i + 1}`);
+  await assertSucceeds(
+    saveRef.collection("card_segments").doc("seg_br_20").set({
+      orderIndex: 0,
+      kind: "MATCH",
+      segmentType: "Casino Battle Royale",
+      participantIds: ids20,
+      participantNames: names20,
+      winnerId: "star_1",
+      winnerName: "Star 1",
+      finishType: "ELIMINATION",
+      titleId: "",
+      titleName: "",
+      feudId: "",
+      durationMinutes: 25,
+      mainEvent: true,
+      aiNotes: "20-star Casino Battle Royale",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  const ids31 = Array.from({ length: 31 }, (_, i) => `star_${i + 1}`);
+  const names31 = Array.from({ length: 31 }, (_, i) => `Star ${i + 1}`);
+  await assertFails(
+    saveRef.collection("card_segments").doc("seg_br_31").set({
+      orderIndex: 1,
+      kind: "MATCH",
+      segmentType: "Royal Rumble",
+      participantIds: ids31,
+      participantNames: names31,
+      winnerId: "star_1",
+      winnerName: "Star 1",
+      finishType: "ELIMINATION",
+      titleId: "",
+      titleName: "",
+      feudId: "",
+      durationMinutes: 30,
+      mainEvent: true,
+      aiNotes: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+test("Wrestler and ExpiringContractTarget support hidden attitude and priority fields while rejecting invalid values", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const saveRef = aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc(SAVE_ID);
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(saveRef.set(validSavePayload(ALICE_UID)));
+
+  const wRef = saveRef.collection("wrestlers").doc("tpw_mercenary");
+  await assertSucceeds(
+    wRef.set({
+      ...validWrestlerPayload(),
+      attitude: "MERCENARY",
+      moneyPriority: 95,
+      cardPositionPriority: 88,
+      friendshipPriority: 40,
+      loyaltyPriority: 20,
+    })
+  );
+
+  await assertSucceeds(
+    wRef.update({
+      attitude: "LOYALIST",
+      loyaltyPriority: 92,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject invalid attitude enum and out-of-range priority
+  await assertFails(
+    wRef.update({
+      attitude: "REBEL",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    wRef.update({
+      moneyPriority: 150,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  await assertSucceeds(
+    saveRef.collection("contract_targets").doc("target_ambitious").set({
+      wrestlerId: "aew_star",
+      name: "Rising Ace",
+      nickname: "The Blueprint",
+      currentPromotion: "AEW",
+      disposition: "HEEL",
+      push: "UPPER_MIDCARD",
+      division: "HEAVYWEIGHT",
+      gimmick: "Calculated Technician",
+      finisher: "Zero Hour",
+      brawl: 80,
+      speed: 86,
+      technical: 91,
+      charisma: 85,
+      overness: 88,
+      morale: 48,
+      temperament: 70,
+      attitude: "AMBITIOUS",
+      moneyPriority: 82,
+      cardPositionPriority: 94,
+      friendshipPriority: 50,
+      loyaltyPriority: 30,
+      salary: 32000,
+      expiryWeek: 10,
+      status: "AVAILABLE",
+      offeredContractType: "WRITTEN",
+      offeredTermWeeks: 48,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});

@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.BookingAssistantRepository
 import com.example.data.RingBookerRepository
 import com.example.engine.ContinentalClassicEngine
+import com.example.engine.ContractDecisionOutcome
+import com.example.engine.ContractNegotiationEngine
 import com.example.engine.ShowSimulatorEngine
 import com.example.model.AiCardProposal
 import com.example.model.ArenaBooking
@@ -986,24 +988,75 @@ class RingBookerViewModel(
         }
     }
 
-    fun extendWrittenContract(wrestler: Wrestler, extraWeeks: Long) {
-        val save = careerData.value.save ?: return
+    fun extendWrittenContract(
+        wrestler: Wrestler,
+        extraWeeks: Long,
+        offeredSalary: Long = wrestler.salary,
+        signingBonus: Long = (wrestler.salary * (extraWeeks / 24L).coerceAtLeast(1L)).coerceAtLeast(10_000L),
+        promisedPush: PushLevel = wrestler.pushEnum,
+        onResult: (ContractDecisionOutcome) -> Unit = {}
+    ) {
+        val data = careerData.value
+        val save = data.save ?: return
         if (!save.supportsWrittenContracts) {
             _statusBanner.value = "Written contract renewals apply only to WWE/NXT and AEW."
             return
         }
-        val fee = (wrestler.salary * (extraWeeks / 24L).coerceAtLeast(1L)).coerceAtLeast(10_000L)
-        if (save.cash < fee) {
-            _statusBanner.value = "Insufficient funds! Renewal signing bonus is $$fee."
+        if (!wrestler.isInNegotiationWindow(save.week)) {
+            val opensWeek = (wrestler.contractExpiryWeek - CalendarUtils.NEGOTIATION_WINDOW_WEEKS).coerceAtLeast(1L)
+            val lockedOutcome = ContractDecisionOutcome(
+                accepted = false,
+                playerScore = 0,
+                rivalThreshold = 100,
+                topCompetingOffer = null,
+                headline = "${wrestler.name}'s extension unlocks 3 months (12 weeks) before expiry (Week $opensWeek).",
+                breakdownNotes = listOf("Currently ${wrestler.weeksUntilExpiry(save.week)} weeks left on existing Written deal.")
+            )
+            _statusBanner.value = lockedOutcome.headline
+            onResult(lockedOutcome)
+            return
+        }
+        if (save.cash < signingBonus) {
+            _statusBanner.value = "Insufficient funds! Renewal signing bonus is $$signingBonus."
+            return
+        }
+        val competingOffers = ContractNegotiationEngine.generateCompetingOffers(
+            wrestler = wrestler,
+            save = save,
+            rivals = data.rivals
+        )
+        val decision = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = wrestler,
+            save = save,
+            roster = data.wrestlers,
+            competingOffers = competingOffers,
+            offeredWeeklySalary = offeredSalary,
+            offeredSigningBonus = signingBonus,
+            promisedPush = promisedPush,
+            termWeeks = extraWeeks
+        )
+        if (!decision.accepted) {
+            _statusBanner.value = decision.headline
+            onResult(decision)
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            repository.extendWrittenContract(save, wrestler, extraWeeks, fee)
+            repository.extendWrittenContract(
+                save = save,
+                wrestler = wrestler,
+                extraWeeks = extraWeeks,
+                signingFee = signingBonus,
+                newSalary = offeredSalary,
+                newPush = promisedPush
+            )
                 .onSuccess { newExp ->
-                    _statusBanner.value = "EXTENDED: ${wrestler.name} re-signed Written through Week $newExp!"
+                    _statusBanner.value = "EXTENDED: ${wrestler.name} re-signed through Week $newExp! (${decision.headline})"
+                    onResult(decision)
                 }
-                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Failed to extend contract." }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to extend contract."
+                }
             _isBusy.value = false
         }
     }
@@ -1011,7 +1064,11 @@ class RingBookerViewModel(
     fun preSignExpiringTarget(
         target: ExpiringContractTarget,
         contractType: ContractType,
-        termWeeks: Long = 48L
+        termWeeks: Long = 48L,
+        offeredSalary: Long = target.salary,
+        signingBonus: Long = if (contractType == ContractType.WRITTEN) target.salary * 2L else target.salary,
+        promisedPush: PushLevel = PushLevel.fromRaw(target.push),
+        onResult: (ContractDecisionOutcome) -> Unit = {}
     ) {
         val data = careerData.value
         val save = data.save ?: return
@@ -1024,9 +1081,23 @@ class RingBookerViewModel(
         } else {
             ContractType.VERBAL
         }
-        val bonus = if (resolvedType == ContractType.WRITTEN) target.salary * 2L else target.salary
-        if (save.cash < bonus) {
-            _statusBanner.value = "Insufficient funds! Signing bonus is $$bonus."
+        if (save.cash < signingBonus) {
+            _statusBanner.value = "Insufficient funds! Signing bonus is $$signingBonus."
+            return
+        }
+        val decision = ContractNegotiationEngine.evaluateRivalTargetOffer(
+            target = target,
+            save = save,
+            rivals = data.rivals,
+            offeredContractType = resolvedType,
+            offeredWeeklySalary = offeredSalary,
+            offeredSigningBonus = signingBonus,
+            promisedPush = promisedPush,
+            termWeeks = termWeeks
+        )
+        if (!decision.accepted) {
+            _statusBanner.value = decision.headline
+            onResult(decision)
             return
         }
         viewModelScope.launch {
@@ -1037,13 +1108,16 @@ class RingBookerViewModel(
                 existingWrestlers = data.wrestlers,
                 contractType = resolvedType,
                 termWeeks = termWeeks,
-                signingBonus = bonus
+                signingBonus = signingBonus,
+                offeredSalary = offeredSalary,
+                promisedPush = promisedPush
             ).onSuccess { joinedNow ->
                 _statusBanner.value = if (joinedNow) {
                     "DEBUT SIGNED: ${target.name} joined your active roster immediately!"
                 } else {
                     "PRE-SIGNED: ${target.name} will jump from ${target.currentPromotion} after Week ${target.expiryWeek}!"
                 }
+                onResult(decision)
             }.onFailure { e ->
                 _statusBanner.value = e.localizedMessage ?: "Negotiation failed."
             }
