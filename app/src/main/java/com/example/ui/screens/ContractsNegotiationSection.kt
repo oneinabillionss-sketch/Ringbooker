@@ -172,94 +172,115 @@ fun LazyListScope.expiringContractsContent(
     } else {
         items(rivalTargets, key = { it.id }) { target ->
             val canPoach = target.canNegotiate(currentWeek)
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ArenaCard),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(
-                        1.dp,
-                        when {
-                            target.status == "PRE_SIGNED" -> RingEmerald
-                            canPoach -> ChampionshipGold.copy(alpha = 0.7f)
-                            else -> ArenaOutline
-                        },
-                        MaterialTheme.shapes.medium
-                    )
-                    .testTag("expiring_target_${target.id}")
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    val isNonCompete = target.isNonCompeteNotice
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = ArenaCard),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(
+                                1.dp,
+                                when {
+                                    target.status == "PRE_SIGNED" -> RingEmerald
+                                    isNonCompete -> RingCrimsonLight.copy(alpha = 0.7f)
+                                    canPoach -> ChampionshipGold.copy(alpha = 0.7f)
+                                    else -> ArenaOutline
+                                },
+                                MaterialTheme.shapes.medium
+                            )
+                            .testTag("expiring_target_${target.id}")
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(target.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                            Text(
-                                text = "${target.currentPromotion} • OVR ${target.overness} • Morale ${target.morale} • ${formatCurrency(target.salary)}/wk",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                        TagPill(
-                            text = when {
-                                target.status == "PRE_SIGNED" -> "PRE-SIGNED"
-                                target.status == "JOINED_PLAYER" -> "ON ROSTER"
-                                canPoach -> "OPEN 3-MO WINDOW"
-                                else -> "EXP WK ${target.expiryWeek}"
-                            },
-                            containerColor = ArenaElevated,
-                            contentColor = when {
-                                target.status == "PRE_SIGNED" || target.status == "JOINED_PLAYER" -> RingEmerald
-                                canPoach -> WarningAmber
-                                else -> TextMuted
-                            }
-                        )
-                    }
-
-                    when {
-                        target.status == "PRE_SIGNED" -> {
-                            Text(
-                                text = "Signed ${target.offeredContractType} pre-deal — debuts right after Week ${target.expiryWeek}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = RingEmerald
-                            )
-                        }
-                        target.status == "JOINED_PLAYER" -> {
-                            Text(
-                                text = "Contract expired and talent is now active on your roster.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = RingEmerald
-                            )
-                        }
-                        canPoach -> {
-                            Text(
-                                text = "Expires Week ${target.expiryWeek} (${target.weeksRemaining(currentWeek)} wks left) — free to negotiate with anyone now!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = WarningAmber
-                            )
-                            Button(
-                                onClick = { onNegotiatePreSign(target) },
-                                colors = ButtonDefaults.buttonColors(containerColor = RingEmerald, contentColor = ArenaObsidian),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("negotiate_presign_${target.id}")
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Open Pre-Sign Contract Talks", fontWeight = FontWeight.Bold)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(target.name, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                                    Text(
+                                        text = "${target.currentPromotion} • OVR ${target.overness} • Morale ${target.morale} • ${formatCurrency(target.salary)}/wk",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                TagPill(
+                                    text = when {
+                                        target.status == "PRE_SIGNED" -> "DEAL IN PRINCIPLE"
+                                        target.status == "JOINED_PLAYER" -> "ON ROSTER"
+                                        isNonCompete -> "90-DAY NON-COMPETE"
+                                        canPoach -> "OPEN 3-MO WINDOW"
+                                        else -> "EXP WK ${target.expiryWeek}"
+                                    },
+                                    containerColor = ArenaElevated,
+                                    contentColor = when {
+                                        target.status == "PRE_SIGNED" || target.status == "JOINED_PLAYER" -> RingEmerald
+                                        isNonCompete -> RingCrimsonLight
+                                        canPoach -> WarningAmber
+                                        else -> TextMuted
+                                    }
+                                )
+                            }
+
+                            when {
+                                target.status == "PRE_SIGNED" -> {
+                                    Text(
+                                        text = "Signed ${target.offeredContractType} deal in principle — cleared to debut after Week ${target.expiryWeek}.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = RingEmerald
+                                    )
+                                }
+                                target.status == "JOINED_PLAYER" -> {
+                                    Text(
+                                        text = "90-day clause / contract ended — talent is now active on your roster.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = RingEmerald
+                                    )
+                                }
+                                isNonCompete -> {
+                                    Text(
+                                        text = "Released by ${target.currentPromotion} (${target.weeksRemaining(currentWeek)} wks left on 90-day clause). Cannot wrestle anywhere until Wk ${target.expiryWeek + 1}; negotiate a Written deal in principle now.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = RingCrimsonLight
+                                    )
+                                    Button(
+                                        onClick = { onNegotiatePreSign(target) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ChampionshipGold, contentColor = ArenaObsidian),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("negotiate_presign_${target.id}")
+                                    ) {
+                                        Text("Negotiate Written Deal in Principle", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                canPoach -> {
+                                    Text(
+                                        text = "Expires Week ${target.expiryWeek} (${target.weeksRemaining(currentWeek)} wks left) — free to negotiate with anyone now!",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = WarningAmber
+                                    )
+                                    Button(
+                                        onClick = { onNegotiatePreSign(target) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = RingEmerald, contentColor = ArenaObsidian),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("negotiate_presign_${target.id}")
+                                    ) {
+                                        Text("Open Pre-Sign Contract Talks", fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                else -> {
+                                    Text(
+                                        text = "Exclusive to ${target.currentPromotion} until Week ${target.expiryWeek - 12} (${target.weeksUntilWindowOpens(currentWeek)} wks until 3-month window).",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextMuted
+                                    )
+                                }
                             }
                         }
-                        else -> {
-                            Text(
-                                text = "Exclusive to ${target.currentPromotion} until Week ${target.expiryWeek - 12} (${target.weeksUntilWindowOpens(currentWeek)} wks until 3-month window).",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextMuted
-                            )
-                        }
                     }
-                }
-            }
         }
     }
 }

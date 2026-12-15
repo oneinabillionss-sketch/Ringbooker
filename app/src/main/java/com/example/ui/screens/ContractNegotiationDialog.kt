@@ -475,11 +475,14 @@ fun PreSignTargetNegotiationDialog(
     val maxSalary = (baseSalary * 1.90).roundToLong()
 
     var contractType by remember {
-        mutableStateOf(if (save.supportsWrittenContracts) ContractType.WRITTEN else ContractType.VERBAL)
+        mutableStateOf(
+            if (save.supportsWrittenContracts || target.requiresWrittenDealInPrinciple) ContractType.WRITTEN
+            else ContractType.VERBAL
+        )
     }
     var termWeeks by remember { mutableLongStateOf(48L) }
     var salarySlider by remember { mutableFloatStateOf((baseSalary * 1.15f)) }
-    var bonusMultiplier by remember { mutableLongStateOf(if (save.supportsWrittenContracts) 2L else 1L) }
+    var bonusMultiplier by remember { mutableLongStateOf(if (save.supportsWrittenContracts || target.requiresWrittenDealInPrinciple) 2L else 1L) }
     var promisedPush by remember { mutableStateOf(PushLevel.fromRaw(target.push)) }
     var latestOutcome by remember { mutableStateOf<ContractDecisionOutcome?>(null) }
 
@@ -522,10 +525,18 @@ fun PreSignTargetNegotiationDialog(
                 .border(1.dp, RingEmerald.copy(alpha = 0.55f), MaterialTheme.shapes.large)
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
-                Text("FREE-WINDOW TALENT NEGOTIATION", style = MaterialTheme.typography.labelMedium, color = RingEmerald)
+                Text(
+                    text = if (target.isNonCompeteNotice) "90-DAY NON-COMPETE • DEAL IN PRINCIPLE" else "FREE-WINDOW TALENT NEGOTIATION",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (target.isNonCompeteNotice) WarningAmber else RingEmerald
+                )
                 Text(target.name, style = MaterialTheme.typography.headlineSmall, color = TextPrimary)
                 Text(
-                    text = "${target.currentPromotion} • Expires Wk ${target.expiryWeek} • Current ${formatCurrency(target.salary)}/wk",
+                    text = if (target.isNonCompeteNotice) {
+                        "Released by ${target.currentPromotion} • 90-day clause ends Wk ${target.expiryWeek} (${target.weeksRemaining(save.week)} wks left) • Current ${formatCurrency(target.salary)}/wk"
+                    } else {
+                        "${target.currentPromotion} • Expires Wk ${target.expiryWeek} • Current ${formatCurrency(target.salary)}/wk"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = WarningAmber
                 )
@@ -537,6 +548,23 @@ fun PreSignTargetNegotiationDialog(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (target.isNonCompeteNotice) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = ArenaElevated),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, RingCrimsonLight.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        ) {
+                            Text(
+                                text = "${target.name} is serving a mandatory 90-day notice after being released by ${target.currentPromotion}. They cannot appear for any promotion until Week ${target.expiryWeek + 1}, and can only sign a Written deal in principle now.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary,
+                                modifier = Modifier.padding(12.dp)
+                            )
+                        }
+                    }
+
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ArenaElevated),
                         shape = RoundedCornerShape(10.dp),
@@ -556,7 +584,23 @@ fun PreSignTargetNegotiationDialog(
                         }
                     }
 
-                    if (save.supportsWrittenContracts) {
+                    if (target.requiresWrittenDealInPrinciple) {
+                        Text("Contract Type (Locked by 90-Day Clause)", style = MaterialTheme.typography.labelMedium, color = WarningAmber)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = true,
+                                onClick = {},
+                                label = { Text("Written Deal in Principle") }
+                            )
+                        }
+                        if (!save.supportsWrittenContracts) {
+                            Text(
+                                text = "Your promotion only offers Verbal deals; only WWE/NXT & AEW can sign Written deals in principle during 90-day non-competes.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RingCrimsonLight
+                            )
+                        }
+                    } else if (save.supportsWrittenContracts) {
                         Text("Contract Type", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
@@ -656,6 +700,7 @@ fun PreSignTargetNegotiationDialog(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 val hasCash = save.cash >= signingBonus
+                val writtenAllowed = !target.requiresWrittenDealInPrinciple || save.supportsWrittenContracts
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -672,13 +717,20 @@ fun PreSignTargetNegotiationDialog(
                                 if (res.accepted) onDismiss()
                             }
                         },
-                        enabled = !isBusy && hasCash,
+                        enabled = !isBusy && hasCash && writtenAllowed,
                         colors = ButtonDefaults.buttonColors(containerColor = RingEmerald, contentColor = ArenaObsidian),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("submit_presign_offer_button")
                     ) {
-                        Text("Submit Pre-Sign (${formatCurrency(signingBonus)})", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (target.isNonCompeteNotice) {
+                                "Sign Written in Principle (${formatCurrency(signingBonus)})"
+                            } else {
+                                "Submit Pre-Sign (${formatCurrency(signingBonus)})"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

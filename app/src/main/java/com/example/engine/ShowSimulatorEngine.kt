@@ -12,6 +12,7 @@ import com.example.model.Disposition
 import com.example.model.ExpiringContractTarget
 import com.example.model.Feud
 import com.example.model.FinishType
+import com.example.model.GameDifficulty
 import com.example.model.PromotionSave
 import com.example.model.PromotionStyle
 import com.example.model.PushLevel
@@ -23,6 +24,7 @@ import com.example.model.SponsorDeal
 import com.example.model.Wrestler
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.random.Random
 
 object ShowSimulatorEngine {
@@ -105,14 +107,38 @@ object ShowSimulatorEngine {
         val c2MatchMap = tournamentMatches.associateBy { it.id }.toMutableMap()
         val tournamentMap = tournaments.associateBy { it.id }.toMutableMap()
         val style = save.styleEnum
+        val difficulty = save.difficultyEnum
         val isPle = save.pleWeek
 
         val segmentResults = mutableListOf<SegmentResult>()
         val backstageEvents = mutableListOf<String>()
+        val injuryReports = mutableListOf<String>()
         val bookedWrestlerIds = mutableSetOf<String>()
         val winnerIds = mutableSetOf<String>()
         val completedC2Matches = mutableListOf<ContinentalClassicMatch>()
         val updatedTournaments = mutableListOf<ContinentalClassicTournament>()
+
+        // Advance recovery & freeze Written contract expiration for already-injured active wrestlers
+        wrestlerMap.values.filter { it.isActiveRoster && it.isInjured }.forEach { w ->
+            val nextInjuryWeeks = (w.injuryWeeksRemaining - 1L).coerceAtLeast(0L)
+            val frozenExpiry = if (w.isWrittenContract && w.contractExpiryWeek > 0L) {
+                w.contractExpiryWeek + 1L
+            } else {
+                w.contractExpiryWeek
+            }
+            if (nextInjuryWeeks == 0L) {
+                val msg = "Medical Clearance: ${w.name} recovered from ${w.injuryName.ifBlank { "injury" }} and is cleared to compete!"
+                backstageEvents.add(msg)
+                injuryReports.add(msg)
+            }
+            wrestlerMap[w.id] = w.copy(
+                injuryWeeksRemaining = nextInjuryWeeks,
+                injuryName = if (nextInjuryWeeks == 0L) "" else w.injuryName,
+                contractExpiryWeek = frozenExpiry,
+                stamina = (w.stamina + 8L).coerceIn(15L, 100L),
+                fatigue = (w.fatigue - 10L).coerceIn(0L, 100L)
+            )
+        }
 
         segments.sortedBy { it.orderIndex }.forEach { segment ->
             val participants = segment.participantIds.mapNotNull { wrestlerMap[it] }
@@ -249,10 +275,15 @@ object ShowSimulatorEngine {
                     isBattleRoyaleMatch -> (segment.durationMinutes / 3L + 6L).coerceIn(8L, 18L)
                     else -> (segment.durationMinutes / 2L + 8L + if (isHardcore) 5L + extraToll else 0L).coerceIn(8L, 32L)
                 }
-                val fatigueGain = when {
+                val baseFatigueGain = when {
                     !isMatch -> -3L // Promo/angle nights let minor bruises heal
                     isBattleRoyaleMatch -> (6L + (segment.durationMinutes / 4L)).coerceIn(6L, 14L)
                     else -> (8L + (segment.durationMinutes / 3L) + if (isHardcore) 8L + extraToll else 0L).coerceIn(8L, 28L)
+                }
+                val fatigueGain = if (baseFatigueGain > 0L) {
+                    (baseFatigueGain * difficulty.fatigueMultiplier).roundToLong().coerceIn(6L, 36L)
+                } else {
+                    baseFatigueGain
                 }
 
                 val isWinner = isMatch && (current.id == segment.winnerId || current.id in triosWinningTeamIds)
@@ -302,7 +333,8 @@ object ShowSimulatorEngine {
                     backstageEvents.add("Wear & Tear: ${current.name} is accumulating heavy ring fatigue — consider a rest week or promo.")
                 }
 
-                wrestlerMap[current.id] = current.copy(
+                val injuryThisMatchCap = if (segment.segmentType in listOf("Blood & Guts", "Anarchy in the Arena", "Stadium Stampede")) 2 else 1
+                var updatedParticipant = current.copy(
                     stamina = (current.stamina - staminaCost).coerceIn(15L, 100L),
                     fatigue = newFatigue,
                     overness = (current.overness + overDelta).coerceIn(15L, 100L),
@@ -310,6 +342,31 @@ object ShowSimulatorEngine {
                     wins = current.wins + if (isWinner) 1L else 0L,
                     losses = current.losses + if (isLoser) 1L else 0L
                 )
+
+                val injuriesInSegment = participants.count { pCheck ->
+                    pCheck.id != current.id && (wrestlerMap[pCheck.id]?.isInjured == true)
+                }
+                if (isMatch && !current.isInjured && injuriesInSegment < injuryThisMatchCap) {
+                    val rolledInjury = maybeRollPostMatchInjury(
+                        segmentType = segment.segmentType,
+                        wrestler = updatedParticipant,
+                        durationMinutes = segment.durationMinutes,
+                        difficulty = difficulty
+                    )
+                    if (rolledInjury != null) {
+                        val (injTitle, injWeeks) = rolledInjury
+                        updatedParticipant = updatedParticipant.copy(
+                            injuryName = injTitle,
+                            injuryWeeksRemaining = injWeeks,
+                            morale = (updatedParticipant.morale - 6L).coerceIn(10L, 100L)
+                        )
+                        val alert = "INJURY REPORT: ${updatedParticipant.name} suffered a $injTitle in ${segment.segmentType} (Out $injWeeks wks — paid & contract frozen)."
+                        backstageEvents.add(alert)
+                        injuryReports.add(alert)
+                    }
+                }
+
+                wrestlerMap[current.id] = updatedParticipant
             }
 
             // Boost feud heat
@@ -352,7 +409,7 @@ object ShowSimulatorEngine {
             val wasBooked = w.id in bookedWrestlerIds
             val staminaRecovery = if (!wasBooked) 20L else 0L
             val fatigueRecovery = if (!wasBooked) -18L else 0L
-            val benchMoraleHit = if (!wasBooked && w.pushEnum == PushLevel.MAIN_EVENT && w.temperament < 60L) {
+            val benchMoraleHit = if (!wasBooked && !w.isInjured && w.pushEnum == PushLevel.MAIN_EVENT && w.temperament < 60L) {
                 if (w.isWrittenContract) {
                     backstageEvents.add("Left Off Card: Written main eventer ${w.name} was unhappy missing tonight's show.")
                     -3L
@@ -361,12 +418,25 @@ object ShowSimulatorEngine {
                     -5L
                 }
             } else 0L
-            val writtenSecurityFloor = if (w.isWrittenContract && w.morale < 65L) 1L else 0L
+            val writtenSecurityFloor = if (w.isWrittenContract && w.morale < 65L && difficulty.ordinal < GameDifficulty.EXPERT.ordinal) 1L else 0L
+            val updatedMorale = (w.morale + lockerRoomShift + benchMoraleHit + writtenSecurityFloor).coerceIn(10L, 100L)
+            val nextReleaseRequested = when {
+                !w.releaseRequested && w.isWrittenContract && !w.isInjured && updatedMorale <= difficulty.releaseMoraleThreshold -> {
+                    backstageEvents.add("RELEASE REQUEST: Unhappy ${w.name} (Morale $updatedMorale) formally requested an immediate release!")
+                    true
+                }
+                w.releaseRequested && updatedMorale >= 68L -> {
+                    backstageEvents.add("Morale Restored: ${w.name} withdrew their release request.")
+                    false
+                }
+                else -> w.releaseRequested
+            }
 
             wrestlerMap[w.id] = w.copy(
                 stamina = (w.stamina + staminaRecovery).coerceIn(15L, 100L),
                 fatigue = (w.fatigue + fatigueRecovery).coerceIn(0L, 100L),
-                morale = (w.morale + lockerRoomShift + benchMoraleHit + writtenSecurityFloor).coerceIn(10L, 100L)
+                morale = updatedMorale,
+                releaseRequested = nextReleaseRequested
             )
         }
 
@@ -392,9 +462,11 @@ object ShowSimulatorEngine {
         val crowdAvg = segmentResults.map { it.crowdScore }.average().takeIf { !it.isNaN() }?.roundToInt() ?: 0
         val matchAvg = segmentResults.map { it.matchScore }.average().takeIf { !it.isNaN() }?.roundToInt() ?: 0
 
-        val expectedRating = (save.prestige * 0.88).roundToInt()
+        val expectedRating = ((save.prestige * 0.88).roundToInt() + difficulty.expectedRatingOffset).coerceAtMost(96)
         val ratingDiff = overallShowRating - expectedRating
-        val tvDelta = ((ratingDiff * 0.025) + if (isPle) 0.18 else 0.0).coerceIn(-0.45, 0.55)
+        val missSlope = if (ratingDiff < 0 && difficulty != GameDifficulty.BEGINNER) 0.032 else 0.025
+        val pleBonus = if (isPle) (0.18 - (difficulty.ordinal * 0.025)).coerceAtLeast(0.06) else 0.0
+        val tvDelta = ((ratingDiff * missSlope) + pleBonus).coerceIn(-0.55, 0.55)
         val newTvRating = (save.tvRating + tvDelta).coerceIn(0.40, 6.50)
         val roundedTv = (newTvRating * 100.0).roundToInt() / 100.0
 
@@ -416,29 +488,30 @@ object ShowSimulatorEngine {
             titles = titleMap.values,
             attendance = venueOutcome.attendance,
             isPle = isPle,
-            sponsorMerchBoostPercent = sponsorOutcome.totalMerchBoostPercent
+            sponsorMerchBoostPercent = sponsorOutcome.totalMerchBoostPercent,
+            revenueMultiplier = difficulty.revenueMultiplier
         )
         merchOutcome.updatedWrestlers.forEach { (id, updated) -> wrestlerMap[id] = updated }
 
         val activeRoster = wrestlerMap.values.filter { it.isActiveRoster }
         val talentPayroll = activeRoster.sumOf { w ->
-            when (w.contractTypeEnum) {
-                ContractType.WRITTEN -> w.salary
-                ContractType.VERBAL -> if (w.id in bookedWrestlerIds) w.salary else 0L
-            }
+            w.effectiveWeeklyPay(w.id in bookedWrestlerIds)
         }
-        val payrollCost = talentPayroll + if (isPle) 350_000L else 120_000L
+        val baseProduction = if (isPle) 350_000L else 120_000L
+        val productionCost = (baseProduction * difficulty.overheadMultiplier).roundToLong()
+        val payrollCost = talentPayroll + productionCost
         val gateRevenue = venueOutcome.gateRevenue
         val merchRevenue = merchOutcome.totalMerchRevenue
         val sponsorRevenue = sponsorOutcome.totalSponsorPayout
         val netProfit = gateRevenue + merchRevenue + sponsorRevenue - payrollCost
 
-        val selloutBonus = if (venueOutcome.attendance >= (venueOutcome.arenaCapacity * 0.96).roundToInt() && overallShowRating >= 80) 1L else 0L
+        val selloutBonus = if (venueOutcome.attendance >= (venueOutcome.arenaCapacity * 0.96).roundToInt() && overallShowRating >= (80 + difficulty.expectedRatingOffset / 2)) 1L else 0L
+        val prestigeShift = (difficulty.expectedRatingOffset / 2)
         val prestigeDelta = when {
-            overallShowRating >= 88 -> 2L
-            overallShowRating >= 78 -> 1L
-            overallShowRating < 58 -> -2L
-            overallShowRating < 68 -> -1L
+            overallShowRating >= (88 + prestigeShift).coerceAtMost(96) -> 2L
+            overallShowRating >= (78 + prestigeShift).coerceAtMost(90) -> 1L
+            overallShowRating < (58 + prestigeShift) -> -2L
+            overallShowRating < (68 + prestigeShift) -> -1L
             else -> 0L
         } + selloutBonus
         val newPrestige = (save.prestige + prestigeDelta).coerceIn(25L, 100L)
@@ -462,7 +535,8 @@ object ShowSimulatorEngine {
             rivals = rivals,
             completedWeek = save.week,
             nextWeek = nextWeek,
-            supportsWrittenContracts = save.supportsWrittenContracts
+            supportsWrittenContracts = save.supportsWrittenContracts,
+            difficulty = difficulty
         )
         contractOutcome.updatedWrestlers.forEach { (id, updatedW) -> wrestlerMap[id] = updatedW }
         contractOutcome.updatedTitles.forEach { (id, updatedT) -> titleMap[id] = updatedT }
@@ -495,11 +569,28 @@ object ShowSimulatorEngine {
             backstageEvents.add("Continental Classic Update: $stageTxt bracket locked in for Week $nextWeek!")
         }
 
+        val existingTargetNames = (contractTargets.map { it.name.lowercase() } +
+            wrestlerMap.values.filter { it.isActiveRoster }.map { it.name.lowercase() }).toSet()
+
         val rivalsOutcome = BusinessAndRivalsEngine.simulateRivalPromotions(
             rivals = rivals,
             freeAgents = wrestlerMap.values.filter { !it.isActiveRoster },
-            currentWeek = save.week
+            currentWeek = save.week,
+            playerShortName = save.shortName,
+            playerCash = save.cash,
+            existingTargetNames = existingTargetNames,
+            difficulty = difficulty
         )
+
+        val newlyAddedFreeAgents = mutableListOf<Wrestler>()
+        val existingNamesLower = wrestlerMap.values.map { it.name.lowercase() }.toMutableSet()
+        rivalsOutcome.releasedFromBankruptcy.forEach { released ->
+            if (released.name.lowercase() !in existingNamesLower) {
+                wrestlerMap[released.id] = released
+                newlyAddedFreeAgents.add(released)
+                existingNamesLower.add(released.name.lowercase())
+            }
+        }
 
         val headline = when {
             overallShowRating >= 90 -> "Instant classic at ${venueOutcome.arenaName}! Fans call ${save.nextShowName} an all-time great."
@@ -541,12 +632,13 @@ object ShowSimulatorEngine {
             netProfit = netProfit,
             headline = headline,
             segmentResults = segmentResults,
-            backstageEvents = backstageEvents.distinct().take(6),
+            backstageEvents = backstageEvents.distinct().take(8),
             ticketPriceUsed = venueOutcome.ticketPriceUsed,
             arenaUsed = "${venueOutcome.arenaName} (${venueOutcome.arenaCity})",
             sponsorRevenue = sponsorRevenue,
             topMerchSellers = merchOutcome.topMerchSellers,
-            rivalHeadlines = rivalsOutcome.rivalHeadlines
+            rivalHeadlines = rivalsOutcome.rivalHeadlines,
+            injuryReports = injuryReports.distinct()
         )
 
         val autoQueueNextWeekC2 = c2MatchMap.values
@@ -567,9 +659,62 @@ object ShowSimulatorEngine {
             newlyCreatedC2Matches = newlyCreatedC2Knockouts,
             updatedTournaments = updatedTournaments.distinctBy { it.id },
             updatedContractTargets = contractOutcome.updatedTargets,
-            newlyJoinedWrestlers = contractOutcome.newlyJoinedWrestlers,
+            newlyJoinedWrestlers = (contractOutcome.newlyJoinedWrestlers + newlyAddedFreeAgents).distinctBy { it.id },
+            newlyCreatedContractTargets = rivalsOutcome.releasedNonCompetes,
             autoQueueNextWeekC2Matches = autoQueueNextWeekC2
         )
+    }
+
+    fun matchInjuryProbability(
+        segmentType: String,
+        wrestler: Wrestler,
+        durationMinutes: Long = 15L,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER
+    ): Double = matchInjuryProbability(segmentType, wrestler.fatigue, wrestler.stamina, durationMinutes, difficulty)
+
+    fun matchInjuryProbability(
+        segmentType: String,
+        fatigue: Long,
+        stamina: Long,
+        durationMinutes: Long,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER
+    ): Double {
+        val base = when (segmentType) {
+            "Blood & Guts", "Texas Death Match", "Anarchy in the Arena", "Stadium Stampede" -> 0.145
+            "Ladder Match", "Steel Cage Match", "No DQ Street Fight", "30-Min Iron Man" -> 0.065
+            "Triple Threat", "Fatal 4-Way", "Trios Tornado Tag" -> 0.032
+            else -> if (isBattleRoyale(segmentType)) 0.008 else 0.015
+        }
+        val wearMod = if (fatigue >= 65L) 0.05 else if (fatigue >= 45L) 0.02 else 0.0
+        val staminaMod = if (stamina < 45L) 0.04 else 0.0
+        val lengthMod = if (durationMinutes >= 24L && !isBattleRoyale(segmentType)) 0.025 else 0.0
+        return ((base + wearMod + staminaMod + lengthMod) * difficulty.injuryMultiplier).coerceIn(0.005, 0.42)
+    }
+
+    internal fun maybeRollPostMatchInjury(
+        segmentType: String,
+        wrestler: Wrestler,
+        durationMinutes: Long,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER,
+        roll: Double = Random.nextDouble()
+    ): Pair<String, Long>? {
+        val prob = matchInjuryProbability(segmentType, wrestler.fatigue, wrestler.stamina, durationMinutes, difficulty)
+        if (roll >= prob) return null
+
+        val highViolence = segmentType in listOf(
+            "Blood & Guts", "Texas Death Match", "Anarchy in the Arena", "Stadium Stampede",
+            "Ladder Match", "Steel Cage Match", "No DQ Street Fight"
+        )
+        val severityRoll = Random.nextInt(100) + if (highViolence) 22 else 0
+        return when {
+            severityRoll >= 106 -> "ACL / Meniscus Tear" to Random.nextLong(24L, 35L)
+            severityRoll >= 92 -> "Torn Pectoral Muscle" to Random.nextLong(16L, 25L)
+            severityRoll >= 76 -> "Torn Labrum" to Random.nextLong(12L, 19L)
+            severityRoll >= 56 -> "Separated Shoulder" to Random.nextLong(5L, 9L)
+            severityRoll >= 38 -> "MCL Knee Sprain" to Random.nextLong(6L, 10L)
+            severityRoll >= 22 -> "Broken Orbital / Nose" to Random.nextLong(4L, 7L)
+            else -> "Concussion Protocol" to Random.nextLong(2L, 5L)
+        }
     }
 
     private fun findMatchingFeud(segment: CardSegment, feuds: List<Feud>): Feud? {
@@ -853,5 +998,6 @@ data class SimulationOutcome(
     val updatedTournaments: List<ContinentalClassicTournament> = emptyList(),
     val updatedContractTargets: List<ExpiringContractTarget> = emptyList(),
     val newlyJoinedWrestlers: List<Wrestler> = emptyList(),
+    val newlyCreatedContractTargets: List<ExpiringContractTarget> = emptyList(),
     val autoQueueNextWeekC2Matches: List<ContinentalClassicMatch> = emptyList()
 )

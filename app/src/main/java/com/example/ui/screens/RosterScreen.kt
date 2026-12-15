@@ -96,6 +96,7 @@ fun RosterScreen(
     onSignFreeAgent: (Wrestler, ContractType) -> Unit,
     onConvertContract: (Wrestler, ContractType) -> Unit,
     onReleaseWrestler: (Wrestler) -> Unit,
+    onDenyReleaseRequest: (Wrestler) -> Unit = {},
     onGrantRest: (Wrestler) -> Unit,
     onGiveBonus: (Wrestler) -> Unit,
     onCallUpNxt: (Wrestler) -> Unit,
@@ -122,7 +123,7 @@ fun RosterScreen(
         wrestlers
             .filter { w ->
                 when (filterMode) {
-                    RosterFilterMode.MAIN_ROSTER -> w.canCompeteOnShow
+                    RosterFilterMode.MAIN_ROSTER -> w.isActiveRoster && !w.isNxtTalent
                     RosterFilterMode.NXT_TALENT -> w.isNxtTalent
                     RosterFilterMode.FREE_AGENTS -> !w.isActiveRoster
                     RosterFilterMode.EXPIRING_CONTRACTS -> w.isActiveRoster && w.isWrittenContract && w.contractExpiryWeek > 0L
@@ -136,7 +137,7 @@ fun RosterScreen(
                     w.gimmick.contains(q, ignoreCase = true) ||
                     w.tagPartnerName.contains(q, ignoreCase = true)
             }
-            .sortedWith(compareBy<Wrestler> { it.pushEnum.sortOrder }.thenByDescending { it.overness })
+            .sortedWith(compareBy<Wrestler> { it.isInjured }.thenBy { it.pushEnum.sortOrder }.thenByDescending { it.overness })
     }
     val openNegotiationsCount = remember(wrestlers, contractTargets, currentWeek) {
         wrestlers.count { it.isInNegotiationWindow(currentWeek) } + contractTargets.count { it.canNegotiate(currentWeek) }
@@ -163,7 +164,7 @@ fun RosterScreen(
                 FilterChip(
                     selected = filterMode == RosterFilterMode.MAIN_ROSTER,
                     onClick = { filterMode = RosterFilterMode.MAIN_ROSTER },
-                    label = { Text("Active (${wrestlers.count { it.canCompeteOnShow }})") },
+                    label = { Text("Active (${wrestlers.count { it.isActiveRoster && !it.isNxtTalent }})") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = ChampionshipGold,
                         selectedLabelColor = ArenaObsidian
@@ -363,6 +364,10 @@ fun RosterScreen(
                     onReleaseWrestler(freshWrestler)
                     selectedWrestler = null
                 },
+                onDenyReleaseRequest = {
+                    onDenyReleaseRequest(freshWrestler)
+                    selectedWrestler = null
+                },
                 onGrantRest = { onGrantRest(freshWrestler) },
                 onGiveBonus = { onGiveBonus(freshWrestler) },
                 onCallUpNxt = {
@@ -469,12 +474,40 @@ private fun WrestlerListCard(
                         containerColor = ArenaElevated,
                         contentColor = if (wrestler.isWrittenContract) RingEmerald else FaceCyan
                     )
+                    if (wrestler.releaseRequested) {
+                        TagPill(
+                            text = "RELEASE REQUESTED",
+                            containerColor = RingCrimsonContainer,
+                            contentColor = WarningAmber
+                        )
+                    }
+                    if (wrestler.isInjured) {
+                        val injDetail = if (wrestler.injuryName.isNotBlank()) " • ${wrestler.injuryName}" else ""
+                        TagPill(
+                            text = "INJURED ${wrestler.injuryWeeksRemaining}w$injDetail",
+                            containerColor = RingCrimsonContainer,
+                            contentColor = RingCrimsonLight
+                        )
+                    }
                     if (wrestler.isActiveRoster && wrestler.isWrittenContract && wrestler.contractExpiryWeek > 0L) {
                         val inWindow = wrestler.isInNegotiationWindow(currentWeek)
+                        val expSuffix = when {
+                            wrestler.isInjured -> " • FROZEN"
+                            inWindow -> " • OPEN"
+                            else -> ""
+                        }
                         TagPill(
-                            text = if (inWindow) "EXP WK ${wrestler.contractExpiryWeek} • OPEN" else "EXP WK ${wrestler.contractExpiryWeek}",
+                            text = "EXP WK ${wrestler.contractExpiryWeek}$expSuffix",
                             containerColor = ArenaElevated,
                             contentColor = if (inWindow) WarningAmber else TextSecondary
+                        )
+                    }
+                    if (wrestler.isPartnerTalent) {
+                        val dealLabel = if (wrestler.isDualContractPartner) "Dual" else "Per-App"
+                        TagPill(
+                            text = "${wrestler.partnerPromotion} • $dealLabel",
+                            containerColor = ArenaElevated,
+                            contentColor = FaceCyan
                         )
                     }
                     TagPill(wrestler.backstageVibeLabel, vibeContainerColor(wrestler.backstageVibeLabel), vibeTextColor(wrestler.backstageVibeLabel))

@@ -264,6 +264,7 @@ class TournamentAndContractRepository(
                     "salary" to newSalary.coerceIn(0L, 10_000_000L),
                     "push" to newPush.name,
                     "morale" to (wrestler.morale + 10L).coerceAtMost(100L),
+                    "releaseRequested" to false,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
@@ -301,6 +302,9 @@ class TournamentAndContractRepository(
             if (!target.canNegotiate(save.week)) {
                 return Result.failure(IllegalStateException("Negotiation window opens 3 months (12 weeks) before contract expiration."))
             }
+            if (target.isNonCompeteNotice && !(contractType == ContractType.WRITTEN && save.supportsWrittenContracts)) {
+                return Result.failure(IllegalStateException("Talent on a 90-day non-compete can only negotiate a Written deal in principle to begin after Week ${target.expiryWeek}."))
+            }
             val uid = requireUserId()
             val resolvedType = if (contractType == ContractType.WRITTEN && save.supportsWrittenContracts) {
                 ContractType.WRITTEN
@@ -311,7 +315,11 @@ class TournamentAndContractRepository(
             val saveRef = saveDoc(uid, save.id)
             val targetRef = saveRef.collection("contract_targets").document(target.id)
             path = targetRef.path
-            val joinsImmediately = target.expiryWeek <= save.week
+            val joinsImmediately = if (target.isNonCompeteNotice) {
+                target.expiryWeek < save.week
+            } else {
+                target.expiryWeek <= save.week
+            }
 
             val batch = db.batch()
             batch.update(

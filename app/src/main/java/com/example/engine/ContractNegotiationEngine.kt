@@ -3,6 +3,7 @@ package com.example.engine
 import com.example.model.CalendarUtils
 import com.example.model.ContractType
 import com.example.model.ExpiringContractTarget
+import com.example.model.GameDifficulty
 import com.example.model.PromotionSave
 import com.example.model.PushLevel
 import com.example.model.RivalPromotion
@@ -58,22 +59,23 @@ object ContractNegotiationEngine {
             }
             .take(maxOffers)
 
+        val difficulty = save.difficultyEnum
         return eligibleRivals.map { rival ->
             val seed = abs((wrestler.id + ":" + rival.shortName).hashCode())
             val supportsWritten = rival.shortName.uppercase() in setOf("WWE", "AEW", "NXT")
             val aggrFactor = (rival.aggressiveness - 50L).coerceIn(-15L, 50L) / 220.0
             val prestigeBoost = if (rival.prestige >= save.prestige) 0.08 else 0.02
             val variance = ((seed % 11) - 3) / 100.0 // -0.03 .. +0.07
-            val multiplier = (1.0 + aggrFactor + prestigeBoost + variance).coerceIn(0.92, 1.42)
+            val multiplier = ((1.0 + aggrFactor + prestigeBoost + variance) * difficulty.rivalSalaryBidMultiplier).coerceIn(0.92, 1.85)
             val rawSalary = (wrestler.salary.coerceAtLeast(3_000L) * multiplier)
             val roundedSalary = (((rawSalary / 500.0).roundToLong()) * 500L).coerceAtLeast(3_000L)
 
             val promisedPush = when {
-                wrestler.overness >= (rival.prestige - 4L) -> PushLevel.MAIN_EVENT
-                wrestler.overness >= 76L -> PushLevel.UPPER_MIDCARD
+                wrestler.overness >= (rival.prestige - 4L - (difficulty.ordinal * 2L)) -> PushLevel.MAIN_EVENT
+                wrestler.overness >= (76L - difficulty.ordinal * 2L) -> PushLevel.UPPER_MIDCARD
                 else -> PushLevel.MIDCARD
             }
-            val bonusMultiplier = if (supportsWritten && rival.aggressiveness >= 75L) 2L else 1L
+            val bonusMultiplier = if (supportsWritten && (rival.aggressiveness >= 75L || difficulty.ordinal >= GameDifficulty.EXPERT.ordinal)) 2L else 1L
             val bonus = (roundedSalary * bonusMultiplier).coerceAtLeast(5_000L)
             val termWeeks = if (supportsWritten) 48L else 0L
             val pitch = buildString {
@@ -251,7 +253,8 @@ object ContractNegotiationEngine {
             offer to rTotal
         }
         val bestRivalEntry = scoredRivals.maxByOrNull { it.second }
-        val rivalThreshold = maxOf(54, bestRivalEntry?.second ?: 54)
+        val diffBonus = save.difficultyEnum.contractThresholdBonus
+        val rivalThreshold = maxOf(54 + diffBonus, (bestRivalEntry?.second ?: 54) + (diffBonus / 2))
         val accepted = playerScore >= rivalThreshold
 
         val headline = if (accepted) {
@@ -309,20 +312,37 @@ object ContractNegotiationEngine {
             )
         }
 
+        if (target.isNonCompeteNotice && offeredContractType != ContractType.WRITTEN) {
+            return ContractDecisionOutcome(
+                accepted = false,
+                playerScore = 0,
+                rivalThreshold = 100,
+                topCompetingOffer = null,
+                headline = "90-day non-compete active: ${target.name} requires a Written deal in principle.",
+                breakdownNotes = listOf(
+                    "Released by ${target.currentPromotion} (${target.weeksRemaining(save.week)} wks left). Talent cannot appear anywhere during their 90-day notice and may only agree to a Written deal starting after Week ${target.expiryWeek}."
+                )
+            )
+        }
+
         val currentPromo = rivals.firstOrNull { it.shortName.equals(target.currentPromotion, ignoreCase = true) }
         val currentPromoPrestige = currentPromo?.prestige ?: 84L
         val notes = mutableListOf<String>()
         val attitude = target.attitudeEnum
 
-        // Lower morale in their current company makes them much easier to lure away; high morale anchors loyalty
-        val wanderlustFromMorale = ((72L - target.morale) * 0.70).coerceIn(-18.0, 26.0)
-        notes.add(
-            when {
-                target.morale < 58L -> "Current ${target.currentPromotion} Morale (${target.morale}): Restless and actively looking to jump."
-                target.morale >= 78L -> "Current ${target.currentPromotion} Morale (${target.morale}): Happy there — requires an aggressive pitch."
-                else -> "Current ${target.currentPromotion} Morale (${target.morale}): Open to hearing competing offers."
-            }
-        )
+        val wanderlustFromMorale = if (target.isNonCompeteNotice) {
+            notes.add("Serving 90-day non-compete after ${target.currentPromotion} release — looking to agree in principle for Week ${target.expiryWeek + 1} onward.")
+            14.0
+        } else {
+            notes.add(
+                when {
+                    target.morale < 58L -> "Current ${target.currentPromotion} Morale (${target.morale}): Restless and actively looking to jump."
+                    target.morale >= 78L -> "Current ${target.currentPromotion} Morale (${target.morale}): Happy there — requires an aggressive pitch."
+                    else -> "Current ${target.currentPromotion} Morale (${target.morale}): Open to hearing competing offers."
+                }
+            )
+            ((72L - target.morale) * 0.70).coerceIn(-18.0, 26.0)
+        }
 
         var moneyWeight = (target.moneyPriority / 55.0).coerceIn(0.4, 2.0)
         var cardWeight = (target.cardPositionPriority / 55.0).coerceIn(0.4, 2.0)
@@ -353,16 +373,20 @@ object ContractNegotiationEngine {
 
         val writtenSecurity = if (offeredContractType == ContractType.WRITTEN) 8.0 else -8.0
         val prestigeDelta = ((save.prestige - currentPromoPrestige) * 0.30).coerceIn(-10.0, 10.0)
-        val homeLoyaltyDrag = (10.0 * loyaltyWeight) + (target.friendshipPriority / 12.0)
+        val homeLoyaltyDrag = if (target.isNonCompeteNotice) 0.0 else (10.0 * loyaltyWeight) + (target.friendshipPriority / 12.0)
 
         val playerScore = (58.0 + wanderlustFromMorale + moneyTerm + pushTerm + writtenSecurity + prestigeDelta).roundToInt()
-        val threshold = (56.0 + homeLoyaltyDrag).roundToInt()
+        val threshold = (56.0 + homeLoyaltyDrag + (save.difficultyEnum.contractThresholdBonus * 0.75)).roundToInt()
         val accepted = playerScore >= threshold
 
         val headline = if (accepted) {
-            "${target.name} agreed to jump from ${target.currentPromotion} to ${save.shortName}!"
+            if (target.isNonCompeteNotice) {
+                "${target.name} signed a Written deal in principle to join ${save.shortName} after Week ${target.expiryWeek}!"
+            } else {
+                "${target.name} agreed to jump from ${target.currentPromotion} to ${save.shortName}!"
+            }
         } else {
-            "${target.name} turned down the pre-offer — increase pay, signing bonus, or push."
+            "${target.name} turned down the ${if (target.isNonCompeteNotice) "deal in principle" else "pre-offer"} — increase pay, signing bonus, or push."
         }
 
         return ContractDecisionOutcome(

@@ -7,6 +7,7 @@ import com.example.model.Disposition
 import com.example.model.DivisionType
 import com.example.model.ExpiringContractTarget
 import com.example.model.Feud
+import com.example.model.GameDifficulty
 import com.example.model.PromotionSave
 import com.example.model.PromotionStyle
 import com.example.model.PushLevel
@@ -379,6 +380,54 @@ object ModernRosters {
         )
     )
 
+    fun rosterForPreset(presetId: String): List<Wrestler> = when (presetId) {
+        "wwe" -> MajorPromotionRosters.buildWweRoster() + MajorPromotionRosters.buildWweNxtPool()
+        "aew" -> MajorPromotionRosters.buildAewRoster()
+        "nxt" -> MajorPromotionRosters.buildNxtRoster()
+        "tna" -> MajorPromotionRosters.buildTnaRoster()
+        "roh" -> MajorPromotionRosters.buildRohRoster()
+        "njpw" -> JapanPromotionRosters.buildNjpwRoster()
+        "stardom" -> JapanPromotionRosters.buildStardomRoster()
+        "noah" -> JapanPromotionRosters.buildNoahRoster()
+        "ajpw" -> JapanPromotionRosters.buildAjpwRoster()
+        "ddt" -> JapanPromotionRosters.buildDdtRoster()
+        "dragongate" -> JapanPromotionRosters.buildDragongateRoster()
+        "tjpw" -> JapanPromotionRosters.buildTjpwRoster()
+        "revpro" -> InternationalAndIndieRosters.buildRevProRoster()
+        "progress" -> InternationalAndIndieRosters.buildProgressRoster()
+        "wxw" -> InternationalAndIndieRosters.buildWxwRoster()
+        "cmll" -> InternationalAndIndieRosters.buildCmllRoster()
+        "aaa" -> InternationalAndIndieRosters.buildAaaRoster()
+        "gcw" -> InternationalAndIndieRosters.buildGcwRoster()
+        "mlw" -> InternationalAndIndieRosters.buildMlwRoster()
+        "mlp" -> InternationalAndIndieRosters.buildMlpRoster()
+        else -> MajorPromotionRosters.buildWweRoster() + MajorPromotionRosters.buildWweNxtPool()
+    }
+
+    fun titlesForPreset(presetId: String): List<Championship> = when (presetId) {
+        "wwe" -> MajorPromotionRosters.buildWweTitles()
+        "aew" -> MajorPromotionRosters.buildAewTitles()
+        "nxt" -> MajorPromotionRosters.buildNxtTitles()
+        "tna" -> MajorPromotionRosters.buildTnaTitles()
+        "roh" -> MajorPromotionRosters.buildRohTitles()
+        "njpw" -> JapanPromotionRosters.buildNjpwTitles()
+        "stardom" -> JapanPromotionRosters.buildStardomTitles()
+        "noah" -> JapanPromotionRosters.buildNoahTitles()
+        "ajpw" -> JapanPromotionRosters.buildAjpwTitles()
+        "ddt" -> JapanPromotionRosters.buildDdtTitles()
+        "dragongate" -> JapanPromotionRosters.buildDragongateTitles()
+        "tjpw" -> JapanPromotionRosters.buildTjpwTitles()
+        "revpro" -> InternationalAndIndieRosters.buildRevProTitles()
+        "progress" -> InternationalAndIndieRosters.buildProgressTitles()
+        "wxw" -> InternationalAndIndieRosters.buildWxwTitles()
+        "cmll" -> InternationalAndIndieRosters.buildCmllTitles()
+        "aaa" -> InternationalAndIndieRosters.buildAaaTitles()
+        "gcw" -> InternationalAndIndieRosters.buildGcwTitles()
+        "mlw" -> InternationalAndIndieRosters.buildMlwTitles()
+        "mlp" -> InternationalAndIndieRosters.buildMlpTitles()
+        else -> MajorPromotionRosters.buildWweTitles()
+    }
+
     fun showNameForWeek(preset: PromotionPreset, week: Long): Pair<String, Boolean> {
         val isPle = week % 4L == 0L
         return if (isPle) {
@@ -395,7 +444,8 @@ object ModernRosters {
     fun buildSeededCareer(
         presetId: String,
         userId: String,
-        aiAggressiveness: Int = 65
+        aiAggressiveness: Int = 65,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER
     ): SeededCareerBundle {
         val preset = presets.firstOrNull { it.id == presetId } ?: presets.first()
         val (firstShowName, firstPle) = showNameForWeek(preset, 1L)
@@ -428,32 +478,11 @@ object ModernRosters {
             selectedArenaCity = "${defaultArena.city}, ${defaultArena.country}",
             selectedArenaCapacity = defaultArena.capacity.toLong(),
             selectedArenaTier = defaultArena.tier.name,
-            mediaBuzz = 0L
+            mediaBuzz = 0L,
+            difficulty = difficulty.name
         )
 
-        val rawActiveRoster = when (preset.id) {
-            "wwe" -> MajorPromotionRosters.buildWweRoster() + MajorPromotionRosters.buildWweNxtPool()
-            "aew" -> MajorPromotionRosters.buildAewRoster()
-            "nxt" -> MajorPromotionRosters.buildNxtRoster()
-            "tna" -> MajorPromotionRosters.buildTnaRoster()
-            "roh" -> MajorPromotionRosters.buildRohRoster()
-            "njpw" -> JapanPromotionRosters.buildNjpwRoster()
-            "stardom" -> JapanPromotionRosters.buildStardomRoster()
-            "noah" -> JapanPromotionRosters.buildNoahRoster()
-            "ajpw" -> JapanPromotionRosters.buildAjpwRoster()
-            "ddt" -> JapanPromotionRosters.buildDdtRoster()
-            "dragongate" -> JapanPromotionRosters.buildDragongateRoster()
-            "tjpw" -> JapanPromotionRosters.buildTjpwRoster()
-            "revpro" -> InternationalAndIndieRosters.buildRevProRoster()
-            "progress" -> InternationalAndIndieRosters.buildProgressRoster()
-            "wxw" -> InternationalAndIndieRosters.buildWxwRoster()
-            "cmll" -> InternationalAndIndieRosters.buildCmllRoster()
-            "aaa" -> InternationalAndIndieRosters.buildAaaRoster()
-            "gcw" -> InternationalAndIndieRosters.buildGcwRoster()
-            "mlw" -> InternationalAndIndieRosters.buildMlwRoster()
-            "mlp" -> InternationalAndIndieRosters.buildMlpRoster()
-            else -> MajorPromotionRosters.buildWweRoster() + MajorPromotionRosters.buildWweNxtPool()
-        }
+        val rawActiveRoster = rosterForPreset(preset.id)
 
         // WWE, NXT (under WWE), and AEW feature guaranteed Written contracts with staggered expiration dates;
         // all other promotions use Verbal deals.
@@ -487,29 +516,7 @@ object ModernRosters {
             )
         }
 
-        val titles = when (preset.id) {
-            "wwe" -> MajorPromotionRosters.buildWweTitles()
-            "aew" -> MajorPromotionRosters.buildAewTitles()
-            "nxt" -> MajorPromotionRosters.buildNxtTitles()
-            "tna" -> MajorPromotionRosters.buildTnaTitles()
-            "roh" -> MajorPromotionRosters.buildRohTitles()
-            "njpw" -> JapanPromotionRosters.buildNjpwTitles()
-            "stardom" -> JapanPromotionRosters.buildStardomTitles()
-            "noah" -> JapanPromotionRosters.buildNoahTitles()
-            "ajpw" -> JapanPromotionRosters.buildAjpwTitles()
-            "ddt" -> JapanPromotionRosters.buildDdtTitles()
-            "dragongate" -> JapanPromotionRosters.buildDragongateTitles()
-            "tjpw" -> JapanPromotionRosters.buildTjpwTitles()
-            "revpro" -> InternationalAndIndieRosters.buildRevProTitles()
-            "progress" -> InternationalAndIndieRosters.buildProgressTitles()
-            "wxw" -> InternationalAndIndieRosters.buildWxwTitles()
-            "cmll" -> InternationalAndIndieRosters.buildCmllTitles()
-            "aaa" -> InternationalAndIndieRosters.buildAaaTitles()
-            "gcw" -> InternationalAndIndieRosters.buildGcwTitles()
-            "mlw" -> InternationalAndIndieRosters.buildMlwTitles()
-            "mlp" -> InternationalAndIndieRosters.buildMlpTitles()
-            else -> MajorPromotionRosters.buildWweTitles()
-        }
+        val titles = titlesForPreset(preset.id)
 
         val feuds = when (preset.id) {
             "wwe" -> MajorPromotionRosters.buildWweFeuds()
@@ -544,29 +551,11 @@ object ModernRosters {
                 else -> -8
             }
             val aggr = (clampedBaseline + personalityOffset).coerceIn(10, 100).toLong()
-            val rivalTitles = when (rivalPreset.id) {
-                "wwe" -> MajorPromotionRosters.buildWweTitles()
-                "aew" -> MajorPromotionRosters.buildAewTitles()
-                "nxt" -> MajorPromotionRosters.buildNxtTitles()
-                "tna" -> MajorPromotionRosters.buildTnaTitles()
-                "roh" -> MajorPromotionRosters.buildRohTitles()
-                "njpw" -> JapanPromotionRosters.buildNjpwTitles()
-                "stardom" -> JapanPromotionRosters.buildStardomTitles()
-                "noah" -> JapanPromotionRosters.buildNoahTitles()
-                "ajpw" -> JapanPromotionRosters.buildAjpwTitles()
-                "ddt" -> JapanPromotionRosters.buildDdtTitles()
-                "dragongate" -> JapanPromotionRosters.buildDragongateTitles()
-                "tjpw" -> JapanPromotionRosters.buildTjpwTitles()
-                "revpro" -> InternationalAndIndieRosters.buildRevProTitles()
-                "progress" -> InternationalAndIndieRosters.buildProgressTitles()
-                "wxw" -> InternationalAndIndieRosters.buildWxwTitles()
-                "cmll" -> InternationalAndIndieRosters.buildCmllTitles()
-                "aaa" -> InternationalAndIndieRosters.buildAaaTitles()
-                "gcw" -> InternationalAndIndieRosters.buildGcwTitles()
-                "mlw" -> InternationalAndIndieRosters.buildMlwTitles()
-                else -> InternationalAndIndieRosters.buildMlpTitles()
-            }
+            val rivalTitles = titlesForPreset(rivalPreset.id)
             val topChamp = rivalTitles.firstOrNull()?.holderName?.ifBlank { "Vacant" } ?: "Vacant"
+            val initRev = ((rivalPreset.prestige * 1_650L) + (rivalPreset.tvRating * 58_000.0)).toLong().coerceAtLeast(45_000L)
+            val initExp = ((rivalPreset.prestige * 1_450L) + (aggr * 1_100L) + (rivalPreset.tvRating * 32_000.0)).toLong().coerceAtLeast(35_000L)
+            val isForbiddenDoorDefault = rivalPreset.id in setOf("njpw", "cmll", "revpro", "stardom")
             RivalPromotion(
                 id = "rival_${rivalPreset.id}",
                 presetId = rivalPreset.id,
@@ -581,7 +570,13 @@ object ModernRosters {
                 lastShowName = "${rivalPreset.weeklyShowName} #1",
                 lastShowRating = (rivalPreset.prestige - 4L).coerceIn(45L, 92L),
                 topChampion = topChamp,
-                recentHeadline = "${rivalPreset.shortName} opens the season led by $topChamp."
+                recentHeadline = "${rivalPreset.shortName} opens the season led by $topChamp.",
+                weeklyRevenue = initRev,
+                weeklyExpenses = initExp,
+                lastNetProfit = initRev - initExp,
+                consecutiveLossWeeks = 0L,
+                financialStatus = "HEALTHY",
+                partneredWithAew = isForbiddenDoorDefault
             )
         }
 

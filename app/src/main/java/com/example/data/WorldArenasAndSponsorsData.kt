@@ -90,25 +90,26 @@ object WorldArenasAndSponsorsData {
         val category: String,
         val prestige: Long,
         val minPromoPrestige: Long,
+        val minExposureLevel: Long,
         val weeklyPayout: Long,
         val signingBonus: Long,
         val merchBoostPercent: Long,
-        val durationWeeks: Long
+        val durationWeeks: Long = SponsorDeal.TERM_WEEKS
     )
 
     private val sponsorCatalog = listOf(
-        SponsorTemplate("sp_local_pizza", "Slice & Slam Pizzeria", "Food & Beverage", 35L, 25L, 18_000L, 35_000L, 4L, 6L),
-        SponsorTemplate("sp_indie_gear", "Ringside Threadz", "Apparel", 42L, 30L, 26_000L, 50_000L, 10L, 8L),
-        SponsorTemplate("sp_hydration", "NitroBolt Hydration", "Beverage", 54L, 45L, 48_000L, 95_000L, 8L, 8L),
-        SponsorTemplate("sp_gaming_chair", "TitanSeat Pro Gaming", "Gaming", 62L, 55L, 72_000L, 150_000L, 12L, 10L),
-        SponsorTemplate("sp_protein", "IronPeak Nutrition", "Supplements", 68L, 60L, 92_000L, 190_000L, 14L, 10L),
-        SponsorTemplate("sp_mobile_carrier", "Pulse5G Wireless", "Telecom", 74L, 66L, 125_000L, 260_000L, 12L, 12L),
-        SponsorTemplate("sp_sneakers", "Vanguard Athletics", "Sportswear", 81L, 72L, 175_000L, 380_000L, 22L, 12L),
-        SponsorTemplate("sp_console", "NexGen Interactive", "Video Games", 86L, 76L, 230_000L, 500_000L, 25L, 14L),
-        SponsorTemplate("sp_watch", "ChronoLux Geneva", "Luxury Watches", 91L, 82L, 310_000L, 680_000L, 18L, 14L),
-        SponsorTemplate("sp_auto", "Apex Motors Global", "Automotive", 95L, 86L, 420_000L, 950_000L, 20L, 16L),
-        SponsorTemplate("sp_prime_drink", "Velocity Energy Global", "Beverage", 89L, 78L, 280_000L, 600_000L, 28L, 12L),
-        SponsorTemplate("sp_streaming", "StreamMax Ultra", "Media Tech", 93L, 84L, 360_000L, 800_000L, 24L, 16L)
+        SponsorTemplate("sp_local_pizza", "Slice & Slam Pizzeria", "Food & Beverage", 35L, 25L, 18L, 18_000L, 35_000L, 4L),
+        SponsorTemplate("sp_indie_gear", "Ringside Threadz", "Apparel", 42L, 30L, 24L, 26_000L, 50_000L, 10L),
+        SponsorTemplate("sp_hydration", "NitroBolt Hydration", "Beverage", 54L, 45L, 36L, 48_000L, 95_000L, 8L),
+        SponsorTemplate("sp_gaming_chair", "TitanSeat Pro Gaming", "Gaming", 62L, 55L, 44L, 72_000L, 150_000L, 12L),
+        SponsorTemplate("sp_protein", "IronPeak Nutrition", "Supplements", 68L, 60L, 50L, 92_000L, 190_000L, 14L),
+        SponsorTemplate("sp_mobile_carrier", "Pulse5G Wireless", "Telecom", 74L, 66L, 56L, 125_000L, 260_000L, 12L),
+        SponsorTemplate("sp_sneakers", "Vanguard Athletics", "Sportswear", 81L, 72L, 62L, 175_000L, 380_000L, 22L),
+        SponsorTemplate("sp_console", "NexGen Interactive", "Video Games", 86L, 76L, 66L, 230_000L, 500_000L, 25L),
+        SponsorTemplate("sp_prime_drink", "Velocity Energy Global", "Beverage", 89L, 78L, 68L, 280_000L, 600_000L, 28L),
+        SponsorTemplate("sp_watch", "ChronoLux Geneva", "Luxury Watches", 91L, 82L, 72L, 310_000L, 680_000L, 18L),
+        SponsorTemplate("sp_streaming", "StreamMax Ultra", "Media Tech", 93L, 84L, 76L, 360_000L, 800_000L, 24L),
+        SponsorTemplate("sp_auto", "Apex Motors Global", "Automotive", 95L, 86L, 80L, 420_000L, 950_000L, 20L)
     )
 
     fun buildInitialSponsors(): List<SponsorDeal> = sponsorCatalog.map { t ->
@@ -118,17 +119,19 @@ object WorldArenasAndSponsorsData {
             category = t.category,
             advertiserPrestige = t.prestige,
             minPromotionPrestige = t.minPromoPrestige,
+            minExposureLevel = t.minExposureLevel,
             weeklyPayout = t.weeklyPayout,
             signingBonus = t.signingBonus,
             merchBoostPercent = t.merchBoostPercent,
-            weeksRemaining = t.durationWeeks,
+            weeksRemaining = SponsorDeal.TERM_WEEKS,
             status = "AVAILABLE"
         )
     }
 
     fun generateFreshSponsorOffers(
         promotionPrestige: Long,
-        existingIds: Set<String>
+        existingIds: Set<String>,
+        promotionExposure: Long = promotionPrestige
     ): List<SponsorDeal> {
         val prefixes = listOf("Hyperion", "Monarch", "Volt", "Atlas", "Summit", "Kuro", "Dynasty", "Metro")
         val categories = listOf(
@@ -142,6 +145,7 @@ object WorldArenasAndSponsorsData {
         return (1..3).map { idx ->
             val advPrestige = (promotionPrestige + Random.nextLong(-14L, 14L)).coerceIn(32L, 98L)
             val minReq = (advPrestige - 12L).coerceIn(25L, 88L)
+            val minExp = (promotionExposure + Random.nextLong(-10L, 8L)).coerceIn(18L, 86L)
             val (cat, merchPct) = categories.random()
             val brand = "${prefixes.random()} $cat Co."
             val weekly = ((advPrestige * advPrestige) * 42L).coerceIn(18_000L, 480_000L)
@@ -153,10 +157,11 @@ object WorldArenasAndSponsorsData {
                 category = cat,
                 advertiserPrestige = advPrestige,
                 minPromotionPrestige = minReq,
+                minExposureLevel = minExp,
                 weeklyPayout = weekly,
                 signingBonus = bonus,
                 merchBoostPercent = merchPct,
-                weeksRemaining = Random.nextLong(6L, 15L),
+                weeksRemaining = SponsorDeal.TERM_WEEKS,
                 status = "AVAILABLE"
             )
         }

@@ -5,11 +5,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.BookingAssistantRepository
 import com.example.data.RingBookerRepository
+import com.example.engine.BusinessAndRivalsEngine
 import com.example.engine.ContinentalClassicEngine
 import com.example.engine.ContractDecisionOutcome
 import com.example.engine.ContractNegotiationEngine
 import com.example.engine.ShowSimulatorEngine
 import com.example.model.AiCardProposal
+import com.example.model.AiProposedSegment
 import com.example.model.ArenaBooking
 import com.example.model.ArenaTier
 import com.example.model.CalendarUtils
@@ -23,6 +25,7 @@ import com.example.model.Disposition
 import com.example.model.ExpiringContractTarget
 import com.example.model.Feud
 import com.example.model.FinishType
+import com.example.model.GameDifficulty
 import com.example.model.PressConferenceRecord
 import com.example.model.PromotionSave
 import com.example.model.PushLevel
@@ -215,17 +218,21 @@ class RingBookerViewModel(
         _pressState.value = PressConferenceUiState.Idle
     }
 
-    fun startNewCareer(presetId: String, aiAggressiveness: Int = 65) {
+    fun startNewCareer(
+        presetId: String,
+        aiAggressiveness: Int = 65,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER
+    ) {
         viewModelScope.launch {
             _isBusy.value = true
-            repository.createCareerFromPreset(presetId, aiAggressiveness)
+            repository.createCareerFromPreset(presetId, aiAggressiveness, difficulty)
                 .onSuccess { newSaveId ->
                     _selectedSaveId.value = newSaveId
                     chatHistory.clear()
                     _chatMessages.value = emptyList()
                     _aiProposalState.value = AiProposalUiState.Idle
                     _pressState.value = PressConferenceUiState.Idle
-                    _statusBanner.value = "New promotion launched! 19 AI rivals active (Aggressiveness $aiAggressiveness%)."
+                    _statusBanner.value = "New promotion launched on ${difficulty.label} (${difficulty.badge}) • 19 AI rivals active (Aggressiveness $aiAggressiveness%)."
                 }
                 .onFailure { e ->
                     _statusBanner.value = e.localizedMessage ?: "Failed to create promotion career."
@@ -339,6 +346,111 @@ class RingBookerViewModel(
                 Log.e(TAG, "AI card booking failed", e)
                 _aiProposalState.value = AiProposalUiState.Error(
                     e.localizedMessage ?: "AI Booker failed to generate a card."
+                )
+            }
+        }
+    }
+
+    fun updateBookingVision(vision: String) {
+        val saveId = careerData.value.save?.id ?: return
+        viewModelScope.launch {
+            repository.updateBookingVision(saveId, vision)
+                .onSuccess {
+                    _statusBanner.value = "Overall booking vision saved and synced with AI Creative Director."
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to save booking vision."
+                }
+        }
+    }
+
+    fun applyChatTextToVision(chatText: String) {
+        val save = careerData.value.save ?: return
+        val condensed = chatText.trim().replace(Regex("\\s+"), " ").take(750)
+        if (condensed.isBlank()) return
+        updateBookingVision(condensed)
+    }
+
+    fun updateAiProposalMetadata(showTheme: String, creativeSummary: String) {
+        val current = _aiProposalState.value as? AiProposalUiState.Success ?: return
+        _aiProposalState.value = AiProposalUiState.Success(
+            current.proposal.copy(
+                showTheme = showTheme,
+                creativeSummary = creativeSummary
+            )
+        )
+    }
+
+    fun updateAiProposalSegment(index: Int, segment: AiProposedSegment) {
+        val current = _aiProposalState.value as? AiProposalUiState.Success ?: return
+        if (index !in current.proposal.segments.indices) return
+        val updated = current.proposal.segments.toMutableList()
+        updated[index] = segment
+        val normalized = updated.mapIndexed { i, seg -> seg.copy(mainEvent = i == updated.lastIndex) }
+        _aiProposalState.value = AiProposalUiState.Success(current.proposal.copy(segments = normalized))
+    }
+
+    fun removeAiProposalSegment(index: Int) {
+        val current = _aiProposalState.value as? AiProposalUiState.Success ?: return
+        if (index !in current.proposal.segments.indices || current.proposal.segments.size <= 1) return
+        val updated = current.proposal.segments.toMutableList()
+        updated.removeAt(index)
+        val normalized = updated.mapIndexed { i, seg -> seg.copy(mainEvent = i == updated.lastIndex) }
+        _aiProposalState.value = AiProposalUiState.Success(current.proposal.copy(segments = normalized))
+    }
+
+    fun addAiProposalSegment(segment: AiProposedSegment) {
+        val current = _aiProposalState.value as? AiProposalUiState.Success ?: return
+        val updated = (current.proposal.segments + segment).take(8)
+        val normalized = updated.mapIndexed { i, seg -> seg.copy(mainEvent = i == updated.lastIndex) }
+        _aiProposalState.value = AiProposalUiState.Success(current.proposal.copy(segments = normalized))
+    }
+
+    fun moveAiProposalSegment(index: Int, delta: Int) {
+        val current = _aiProposalState.value as? AiProposalUiState.Success ?: return
+        val target = index + delta
+        if (index !in current.proposal.segments.indices || target !in current.proposal.segments.indices) return
+        val updated = current.proposal.segments.toMutableList()
+        val item = updated.removeAt(index)
+        updated.add(target, item)
+        val normalized = updated.mapIndexed { i, seg -> seg.copy(mainEvent = i == updated.lastIndex) }
+        _aiProposalState.value = AiProposalUiState.Success(current.proposal.copy(segments = normalized))
+    }
+
+    fun reviseAiProposal(tweakDirection: String) {
+        val current = _aiProposalState.value as? AiProposalUiState.Success ?: return
+        val data = careerData.value
+        val save = data.save ?: return
+        val draftSummary = buildString {
+            appendLine("Theme: ${current.proposal.showTheme}")
+            appendLine("Summary: ${current.proposal.creativeSummary}")
+            current.proposal.segments.forEachIndexed { i, seg ->
+                appendLine(
+                    "${i + 1}. [${seg.kind.name}] ${seg.segmentType}: ${seg.participantNames.joinToString(" vs ")} | Winner: ${seg.winnerName} | Title: ${seg.titleName}"
+                )
+            }
+        }
+        viewModelScope.launch {
+            _aiProposalState.value = AiProposalUiState.Loading
+            try {
+                val proposal = aiRepository.generateCardProposal(
+                    save = save,
+                    wrestlers = data.wrestlers,
+                    titles = data.titles,
+                    feuds = data.feuds,
+                    creativeDirection = tweakDirection,
+                    revisionContext = draftSummary
+                )
+                _aiProposalState.value = AiProposalUiState.Success(proposal)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "AI card revision timed out", e)
+                _aiProposalState.value = AiProposalUiState.Error("AI Booker timed out revising the draft.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "AI card revision failed", e)
+                _aiProposalState.value = AiProposalUiState.Error(
+                    e.localizedMessage ?: "AI Booker failed to revise the card."
                 )
             }
         }
@@ -485,8 +597,17 @@ class RingBookerViewModel(
         val saveId = careerData.value.save?.id ?: return
         viewModelScope.launch {
             repository.releaseWrestler(saveId, wrestler.id)
-                .onSuccess { _statusBanner.value = "${wrestler.name} released to free agency." }
+                .onSuccess { _statusBanner.value = "${wrestler.name} released immediately to Free Agency." }
                 .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Release failed." }
+        }
+    }
+
+    fun denyReleaseRequest(wrestler: Wrestler) {
+        val saveId = careerData.value.save?.id ?: return
+        viewModelScope.launch {
+            repository.denyReleaseRequest(saveId, wrestler)
+                .onSuccess { _statusBanner.value = "Denied ${wrestler.name}'s release request (-4 Morale)." }
+                .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Could not update release request." }
         }
     }
 
@@ -664,21 +785,100 @@ class RingBookerViewModel(
         }
     }
 
+    fun updateCareerDifficulty(difficulty: GameDifficulty, syncAggressiveness: Boolean = true) {
+        val data = careerData.value
+        val save = data.save ?: return
+        val rivalIds = data.rivals.filter { it.isOperational && it.id.isNotBlank() }.map { it.id }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateCareerDifficulty(save.id, difficulty, rivalIds, syncAggressiveness)
+                .onSuccess {
+                    _statusBanner.value = if (syncAggressiveness) {
+                        "Difficulty set to ${difficulty.label} (${difficulty.badge}) • Operational rivals tuned to ${difficulty.defaultAggressiveness}% aggressiveness."
+                    } else {
+                        "Difficulty set to ${difficulty.label} (${difficulty.badge})."
+                    }
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to update difficulty."
+                }
+            _isBusy.value = false
+        }
+    }
+
     fun signSponsorDeal(sponsor: SponsorDeal) {
-        val save = careerData.value.save ?: return
+        val data = careerData.value
+        val save = data.save ?: return
         if (!sponsor.isAvailable) return
-        if (save.prestige < sponsor.minPromotionPrestige) {
-            _statusBanner.value = "${sponsor.brandName} requires Prestige ${sponsor.minPromotionPrestige}+ (you have ${save.prestige})."
+        val activeCount = data.sponsors.count { it.isActive }
+        val blockReason = BusinessAndRivalsEngine.canSignNewSponsor(
+            activeCount = activeCount,
+            save = save,
+            sponsor = sponsor
+        )
+        if (blockReason != null) {
+            _statusBanner.value = blockReason
             return
         }
         viewModelScope.launch {
             _isBusy.value = true
-            repository.signSponsorDeal(save.id, sponsor, save.cash)
+            repository.signSponsorDeal(save, sponsor)
                 .onSuccess {
-                    _statusBanner.value = "SPONSOR SIGNED: ${sponsor.brandName} (+$${sponsor.signingBonus} bonus, +$${sponsor.weeklyPayout}/wk)!"
+                    _statusBanner.value = "SPONSOR SIGNED (6-Mo / 24w): ${sponsor.brandName} (+$${sponsor.signingBonus} bonus, +$${sponsor.weeklyPayout}/wk)!"
                 }
                 .onFailure { e ->
                     _statusBanner.value = e.localizedMessage ?: "Failed to sign sponsor deal."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun renewSponsorDeal(sponsor: SponsorDeal) {
+        val save = careerData.value.save ?: return
+        val eval = BusinessAndRivalsEngine.evaluateSponsorRenewal(save, sponsor)
+        if (eval.tier == "LOCKED") {
+            _statusBanner.value = eval.reason
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.renewSponsorDeal(save, sponsor, eval)
+                .onSuccess {
+                    _statusBanner.value = when (eval.tier) {
+                        "HIGHER" -> "RENEWED AT RAISE: ${sponsor.brandName} upgraded to $${eval.newWeeklyPayout}/wk (+24w)!"
+                        "SAME" -> "RENEWED AT SAME RATE: ${sponsor.brandName} extended 24 weeks at $${eval.newWeeklyPayout}/wk."
+                        else -> eval.reason
+                    }
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to evaluate sponsor renewal."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun switchSponsorEarly(expiringSponsor: SponsorDeal, newSponsor: SponsorDeal) {
+        val data = careerData.value
+        val save = data.save ?: return
+        val activeCount = data.sponsors.count { it.isActive }
+        val blockReason = BusinessAndRivalsEngine.canSignNewSponsor(
+            activeCount = activeCount,
+            save = save,
+            sponsor = newSponsor,
+            replacingExpiring = expiringSponsor
+        )
+        if (blockReason != null) {
+            _statusBanner.value = blockReason
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.switchSponsorEarly(save, expiringSponsor, newSponsor)
+                .onSuccess {
+                    _statusBanner.value = "EARLY SPONSOR SWITCH: Ended ${expiringSponsor.brandName} & signed ${newSponsor.brandName} (24w)!"
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to switch sponsor deal."
                 }
             _isBusy.value = false
         }
@@ -698,8 +898,13 @@ class RingBookerViewModel(
         val save = data.save ?: return
         viewModelScope.launch {
             _isBusy.value = true
-            repository.scoutSponsorDeals(save.id, save.prestige, data.sponsors.map { it.id }.toSet())
-                .onSuccess { _statusBanner.value = "New advertiser proposals arrived in Front Office." }
+            repository.scoutSponsorDeals(
+                saveId = save.id,
+                promotionPrestige = save.prestige,
+                promotionExposure = save.exposureLevel,
+                existingIds = data.sponsors.map { it.id }.toSet()
+            )
+                .onSuccess { _statusBanner.value = "New 6-month advertiser offers arrived in Front Office." }
                 .onFailure { e -> _statusBanner.value = e.localizedMessage ?: "Failed to scout sponsors." }
             _isBusy.value = false
         }
@@ -867,36 +1072,63 @@ class RingBookerViewModel(
     }
 
     fun launchContinentalClassic(
+        division: String = "MENS",
         blueEntrants: List<Wrestler>? = null,
         goldEntrants: List<Wrestler>? = null
     ) {
         val data = careerData.value
         val save = data.save ?: return
-        val targetYear = CalendarUtils.nextOrActiveNovemberYear(save.week)
-        if (data.tournaments.any { it.year == targetYear }) {
-            _statusBanner.value = "Year $targetYear Continental Classic bracket is already active/planned."
-            return
+        val divKey = if (division.equals("WOMENS", ignoreCase = true)) "WOMENS" else "MENS"
+        val targetYear = if (divKey == "WOMENS") {
+            CalendarUtils.seasonYear(save.week)
+        } else {
+            CalendarUtils.nextOrActiveNovemberYear(save.week)
         }
+
+        if (divKey == "WOMENS") {
+            if (!ContinentalClassicEngine.canStartWomensTournament(data.tournaments, save.week)) {
+                val activeWomens = ContinentalClassicEngine.activeWomensTournament(data.tournaments)
+                val remaining = ContinentalClassicEngine.womensCooldownRemainingWeeks(data.tournaments, save.week)
+                _statusBanner.value = if (activeWomens != null) {
+                    "A Women's Continental Classic is already in progress."
+                } else {
+                    "Women's Continental Classic can only run once every 52 weeks ($remaining week(s) remaining)."
+                }
+                return
+            }
+        } else {
+            if (data.tournaments.any { !it.isWomensDivision && it.year == targetYear }) {
+                _statusBanner.value = "Year $targetYear Men's Continental Classic bracket is already active/planned."
+                return
+            }
+        }
+
         val (pickedBlue, pickedGold) = if (blueEntrants != null && goldEntrants != null && blueEntrants.size == 6 && goldEntrants.size == 6) {
             blueEntrants to goldEntrants
         } else {
-            ContinentalClassicEngine.pickDefaultEntrants(data.wrestlers)
+            ContinentalClassicEngine.pickDefaultEntrants(data.wrestlers, divKey)
         }
         if (pickedBlue.size < 6 || pickedGold.size < 6) {
-            _statusBanner.value = "Need at least 12 active main-roster wrestlers to launch the Continental Classic."
+            val divLabel = if (divKey == "WOMENS") "Women's" else "Men's"
+            _statusBanner.value = "Need at least 12 active $divLabel division wrestlers to launch the Continental Classic."
             return
         }
         val (tournament, matches) = ContinentalClassicEngine.createTournamentAndSchedule(
             year = targetYear,
             blueEntrants = pickedBlue,
             goldEntrants = pickedGold,
-            currentWeek = save.week
+            currentWeek = save.week,
+            division = divKey
         )
         viewModelScope.launch {
             _isBusy.value = true
             repository.createContinentalClassic(save.id, tournament, matches)
                 .onSuccess {
-                    _statusBanner.value = "Continental Classic Year $targetYear scheduled for November (Weeks ${tournament.startWeek}–${tournament.startWeek + 3})!"
+                    _statusBanner.value = if (divKey == "WOMENS") {
+                        "Women's Continental Classic launched starting Week ${tournament.startWeek} (1 per 52 weeks)!"
+                    } else {
+                        "Men's Continental Classic Year $targetYear scheduled for November (Weeks ${tournament.startWeek}–${tournament.startWeek + 3})!"
+                    }
                 }
                 .onFailure { e ->
                     _statusBanner.value = e.localizedMessage ?: "Failed to create Continental Classic."
@@ -1076,10 +1308,14 @@ class RingBookerViewModel(
             _statusBanner.value = "${target.name}'s contract negotiation window opens 12 weeks (3 months) before Week ${target.expiryWeek}."
             return
         }
-        val resolvedType = if (contractType == ContractType.WRITTEN && save.supportsWrittenContracts) {
-            ContractType.WRITTEN
-        } else {
-            ContractType.VERBAL
+        if (target.isNonCompeteNotice && !save.supportsWrittenContracts) {
+            _statusBanner.value = "90-day non-compete talent only accept Written deals in principle (available to WWE/NXT & AEW)."
+            return
+        }
+        val resolvedType = when {
+            target.isNonCompeteNotice -> ContractType.WRITTEN
+            contractType == ContractType.WRITTEN && save.supportsWrittenContracts -> ContractType.WRITTEN
+            else -> ContractType.VERBAL
         }
         if (save.cash < signingBonus) {
             _statusBanner.value = "Insufficient funds! Signing bonus is $$signingBonus."
@@ -1122,6 +1358,121 @@ class RingBookerViewModel(
                 _statusBanner.value = e.localizedMessage ?: "Negotiation failed."
             }
             _isBusy.value = false
+        }
+    }
+
+    fun toggleAewPartnership(rival: RivalPromotion, partnered: Boolean) {
+        val data = careerData.value
+        val save = data.save ?: return
+        if (!save.shortName.equals("AEW", ignoreCase = true)) {
+            _statusBanner.value = "Forbidden Door partner alliances are managed exclusively by AEW."
+            return
+        }
+        if (rival.shortName in setOf("WWE", "NXT") || !rival.isOperational) {
+            _statusBanner.value = "${rival.shortName} is not eligible for an AEW Forbidden Door partnership."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.toggleAewPartnership(save.id, rival, partnered, data.wrestlers)
+                .onSuccess {
+                    _statusBanner.value = if (partnered) {
+                        "Forbidden Door alliance formed with ${rival.shortName}!"
+                    } else {
+                        "Ended AEW working partnership with ${rival.shortName}."
+                    }
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Could not update partnership."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun signPartnerTalent(partnerRival: RivalPromotion, partnerWrestler: Wrestler, dealType: String) {
+        val data = careerData.value
+        val save = data.save ?: return
+        if (!save.shortName.equals("AEW", ignoreCase = true) || !partnerRival.partneredWithAew) {
+            _statusBanner.value = "Form an active AEW partnership with ${partnerRival.shortName} first."
+            return
+        }
+        val isDual = dealType == "DUAL_CONTRACT"
+        val signingFee = if (isDual) ((partnerWrestler.salary * 60L) / 100L).coerceAtLeast(4_000L) else 0L
+        if (save.cash < signingFee) {
+            _statusBanner.value = "Insufficient funds! Dual-contract shared signing fee is $$signingFee."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.signPartnerTalent(save, partnerRival, partnerWrestler, dealType, data.wrestlers)
+                .onSuccess {
+                    val modeLabel = if (isDual) "Dual Contract (60% payroll split)" else "Per-Appearance Deal"
+                    _statusBanner.value = "FORBIDDEN DOOR: ${partnerWrestler.name} (${partnerRival.shortName}) cleared via $modeLabel!"
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to bring in partner talent."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun sendAewTalentToPartner(partnerRival: RivalPromotion, wrestler: Wrestler) {
+        val save = careerData.value.save ?: return
+        if (!save.shortName.equals("AEW", ignoreCase = true) || !partnerRival.partneredWithAew) {
+            _statusBanner.value = "Active AEW partnership required to loan talent."
+            return
+        }
+        if (wrestler.isInjured) {
+            _statusBanner.value = "${wrestler.name} is injured (${wrestler.injuryWeeksRemaining}w) and cannot wrestle abroad."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.sendAewTalentToPartner(save, partnerRival, wrestler)
+                .onSuccess { fee ->
+                    _statusBanner.value = "EXCURSION: ${wrestler.name} worked ${partnerRival.shortName} (+$${fee / 1000}K fee, +1 Overness)!"
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to send talent to partner."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun acceptRivalBuyout(rival: RivalPromotion) {
+        val data = careerData.value
+        val save = data.save ?: return
+        if (!rival.isBuyoutOfferFor(save.shortName)) {
+            _statusBanner.value = "No active buyout offer from ${rival.shortName} for ${save.shortName}."
+            return
+        }
+        if (save.cash < rival.buyoutAskingPrice) {
+            _statusBanner.value = "Insufficient funds! ${rival.shortName} buyout requires $${rival.buyoutAskingPrice}."
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.acceptRivalBuyout(save, rival, data.wrestlers)
+                .onSuccess { count ->
+                    _statusBanner.value = "ACQUISITION COMPLETE: ${save.shortName} bought ${rival.name} and absorbed $count top stars!"
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to complete buyout."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun declineRivalBuyout(rival: RivalPromotion) {
+        val saveId = careerData.value.save?.id ?: return
+        viewModelScope.launch {
+            repository.declineRivalBuyout(saveId, rival)
+                .onSuccess {
+                    _statusBanner.value = "Declined buyout pitch from ${rival.shortName}."
+                }
+                .onFailure { e ->
+                    _statusBanner.value = e.localizedMessage ?: "Failed to decline buyout."
+                }
         }
     }
 }

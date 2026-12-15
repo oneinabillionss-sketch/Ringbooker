@@ -65,6 +65,7 @@ fun WrestlerDetailSheet(
     onConvertContract: (ContractType) -> Unit,
     onNegotiateExtension: (() -> Unit)? = null,
     onRelease: () -> Unit,
+    onDenyReleaseRequest: () -> Unit = {},
     onGrantRest: () -> Unit,
     onGiveBonus: () -> Unit,
     onCallUpNxt: (() -> Unit)? = null,
@@ -100,6 +101,91 @@ fun WrestlerDetailSheet(
                 )
             }
             DispositionBadge(wrestler.dispositionEnum)
+        }
+
+        if (wrestler.isInjured) {
+            Surface(
+                color = RingCrimsonContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, RingCrimsonLight.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "INJURED LIST • OUT ${wrestler.injuryWeeksRemaining} WEEK(S)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = RingCrimsonLight
+                    )
+                    Text(
+                        text = "Diagnosis: ${wrestler.injuryName.ifBlank { "In-Ring Injury" }}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = if (wrestler.isWrittenContract) {
+                            "Cleared from match bookings until recovered. Written contract expiration is FROZEN (+1 wk per week out) while weekly salary continues."
+                        } else {
+                            "Cleared from match bookings until recovered. Verbal per-appearance talent incurs $0 while sidelined."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                }
+            }
+        }
+
+        if (wrestler.releaseRequested) {
+            Surface(
+                color = RingCrimsonContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, WarningAmber.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "RELEASE REQUEST SUBMITTED",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = WarningAmber
+                    )
+                    Text(
+                        text = "${wrestler.name} is unhappy backstage (Morale ${wrestler.morale}/100) and formally asked for their immediate release.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = onRelease,
+                            colors = ButtonDefaults.buttonColors(containerColor = RingCrimsonLight, contentColor = ArenaObsidian),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("grant_release_request_button")
+                        ) {
+                            Text("Grant Release", maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = onDenyReleaseRequest,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("deny_release_request_button")
+                        ) {
+                            Text("Deny (-4 Morale)", maxLines = 1, color = WarningAmber)
+                        }
+                    }
+                }
+            }
         }
 
         if (onEditInDatabase != null) {
@@ -199,11 +285,23 @@ fun WrestlerDetailSheet(
                     }
                 }
                 if (wrestler.isActiveRoster) {
+                    if (wrestler.isPartnerTalent) {
+                        TagPill(
+                            text = if (wrestler.isDualContractPartner) {
+                                "Forbidden Door • ${wrestler.partnerPromotion} Dual (60% Split)"
+                            } else {
+                                "Forbidden Door • ${wrestler.partnerPromotion} Per-Appearance"
+                            },
+                            containerColor = ArenaCard,
+                            contentColor = FaceCyan
+                        )
+                    }
                     Text(
-                        text = if (wrestler.isWrittenContract) {
-                            "Guaranteed Written Deal • ${formatCurrency(wrestler.salary)}/week (paid every show)"
-                        } else {
-                            "Verbal Pay-Per-Appearance • ${formatCurrency(wrestler.salary)}/show (only paid when booked)"
+                        text = when {
+                            wrestler.isDualContractPartner -> "Dual Cross-Promotion Deal • ${formatCurrency((wrestler.salary * 60L) / 100L)}/week (60% split payroll)"
+                            wrestler.isPerAppearancePartner -> "Forbidden Door Appearance Deal • ${formatCurrency((wrestler.salary * 115L) / 100L)}/show (paid only when booked)"
+                            wrestler.isWrittenContract -> "Guaranteed Written Deal • ${formatCurrency(wrestler.salary)}/week (paid even while injured)"
+                            else -> "Verbal Pay-Per-Appearance • ${formatCurrency(wrestler.salary)}/show (only paid when booked)"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
@@ -211,11 +309,12 @@ fun WrestlerDetailSheet(
                     if (wrestler.isWrittenContract && wrestler.contractExpiryWeek > 0L) {
                         val weeksLeft = wrestler.weeksUntilExpiry(currentWeek)
                         val inWindow = wrestler.isInNegotiationWindow(currentWeek)
+                        val frozenNote = if (wrestler.isInjured) " [FROZEN DURING INJURY]" else ""
                         Text(
                             text = if (inWindow) {
-                                "Expires Week ${wrestler.contractExpiryWeek} ($weeksLeft wks left) — 3-Month Open Negotiation Window Active!"
+                                "Expires Week ${wrestler.contractExpiryWeek} ($weeksLeft wks left)$frozenNote — 3-Month Open Negotiation Window Active!"
                             } else {
-                                "Expires Week ${wrestler.contractExpiryWeek} ($weeksLeft wks left • 3-mo window opens Wk ${wrestler.contractExpiryWeek - 12})"
+                                "Expires Week ${wrestler.contractExpiryWeek} ($weeksLeft wks left • 3-mo window opens Wk ${wrestler.contractExpiryWeek - 12})$frozenNote"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = if (inWindow) WarningAmber else FaceCyan
@@ -423,9 +522,12 @@ fun WrestlerDetailSheet(
             OutlinedButton(
                 onClick = onRelease,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = RingCrimsonLight),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("release_wrestler_button")
             ) {
-                Text("Release to Free Agency")
+                Text("Release Immediately to Free Agency")
             }
         } else {
             if (supportsWrittenContracts) {

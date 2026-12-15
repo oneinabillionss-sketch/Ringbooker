@@ -231,11 +231,16 @@ class BookingAssistantRepository {
     ): String {
         val activeRoster = wrestlers.filter { it.canCompeteOnShow }
             .sortedByDescending { it.overness }
-            .take(24)
+            .take(28)
             .joinToString("\n") { w ->
                 val partnerNote = if (w.tagPartnerName.isNotBlank()) " TagPartner:${w.tagPartnerName}" else ""
-                "- ${w.name} (${w.dispositionEnum.label}, ${w.pushEnum.label}, ${w.divisionEnum.label}, ${w.contractTypeEnum.label}) | Over:${w.overness} Char:${w.charisma} Brawl:${w.brawl} Spd:${w.speed} Tech:${w.technical} Stam:${w.stamina} Morale:${w.morale} Vibe:${w.backstageVibeLabel} Wear:${w.fatigueAlertLabel}$partnerNote"
+                val forbiddenDoor = if (w.isPartnerTalent) " Partner:${w.partnerPromotion}(${w.partnershipDealType})" else ""
+                "- ${w.name} (${w.dispositionEnum.label}, ${w.pushEnum.label}, ${w.divisionEnum.label}, ${w.contractTypeEnum.label}) | Over:${w.overness} Char:${w.charisma} Brawl:${w.brawl} Spd:${w.speed} Tech:${w.technical} Stam:${w.stamina} Morale:${w.morale} Vibe:${w.backstageVibeLabel} Wear:${w.fatigueAlertLabel}$partnerNote$forbiddenDoor"
             }
+
+        val injuredList = wrestlers.filter { it.isActiveRoster && it.isInjured }
+            .joinToString(", ") { "${it.name} (${it.injuryName}, ${it.injuryWeeksRemaining}w)" }
+            .ifBlank { "None" }
 
         val belts = titles.joinToString("\n") { t ->
             "- ${t.name} (Short: ${t.shortName}, Tier: ${t.tier}): Champion = ${t.holderName}, Prestige = ${t.prestige}"
@@ -246,16 +251,22 @@ class BookingAssistantRepository {
         }.ifBlank { "None currently active" }
 
         val contractPolicy = if (save.supportsWrittenContracts) {
-            "Written & Verbal Contracts (Written deals paid weekly; Verbal deals paid per appearance)"
+            "Written & Verbal Contracts (Written deals paid weekly; Verbal/Per-Appearance deals paid when booked)"
         } else {
             "Verbal Contracts Only (Pay-per-appearance; unbooked verbal talent costs $0 weekly)"
         }
 
+        val visionBlock = save.bookingVision.trim().ifBlank {
+            "Build cohesive long-term rivalries, elevate rising stars, protect champions, and showcase both Men's and Women's divisions."
+        }
+
         return """
             PROMOTION: ${save.promotionName} (${save.shortName}) | Style: ${save.styleEnum.label} | TV Network: ${save.tvNetwork}
+            OVERALL PROMOTION VISION: $visionBlock
             CONTRACTS: $contractPolicy
             NEXT SHOW: ${save.nextShowName} (Week ${save.week}, ${if (save.pleWeek) "MONTHLY ${save.majorEventLabel}" else "Weekly TV Broadcast"})
             PRESTIGE: ${save.prestige}/100 | TV RATING: ${save.tvRating} | LAST SHOW: ${save.lastShowRating}%
+            INJURED / UNAVAILABLE TALENT (DO NOT BOOK): $injuredList
             
             CHAMPIONSHIPS:
             $belts
@@ -273,22 +284,30 @@ class BookingAssistantRepository {
         wrestlers: List<Wrestler>,
         titles: List<Championship>,
         feuds: List<Feud>,
-        creativeDirection: String
+        creativeDirection: String,
+        revisionContext: String = ""
     ): AiCardProposal {
         val snapshot = buildContextSnapshot(save, wrestlers, titles, feuds)
         val countTarget = if (save.pleWeek) "5 or 6 high-stakes segments (title blowoffs and marquee matches)" else "4 or 5 balanced TV segments (1-2 hot angles + 3-4 matches building feuds)"
+        val revisionBlock = if (revisionContext.isNotBlank()) {
+            "\nCURRENT DRAFT TO REVISE:\n$revisionContext\nApply the user's requested changes while keeping coherent show flow.\n"
+        } else ""
+
         val prompt = """
             $snapshot
 
-            USER CREATIVE DIRECTION: ${creativeDirection.ifBlank { "Book the strongest possible card using hot feuds, Face vs Heel dynamics, tag chemistry, and protect exhausted or volatile talent." }}
-
+            USER OVERALL VISION (HIGHEST PRIORITY): ${save.bookingVision.ifBlank { "Strong storylines, logical title chases, and protected top stars." }}
+            TONIGHT'S CREATIVE DIRECTION: ${creativeDirection.ifBlank { "Follow the Overall Promotion Vision while escalating hot feuds and protecting worn-out or volatile talent." }}
+            $revisionBlock
             Task: Book $countTarget for ${save.nextShowName}.
             Rules:
-            - Use exact wrestler names from ACTIVE ROSTER above.
+            - Align every segment and winner choice with USER OVERALL VISION and TONIGHT'S CREATIVE DIRECTION.
+            - Use exact wrestler names from ACTIVE ROSTER above. NEVER book injured/unavailable wrestlers.
+            - All match stipulations (Singles, Tag, Trios Match, 6-Person Trios Tag, Trios Tornado Tag, Blood & Guts, Anarchy in the Arena, Stadium Stampede, Texas Death Match, Steel Cage, Ladder, Battle Royale, Royal Rumble) are open to BOTH Men's and Women's divisions.
             - Use exact title shortName or name from CHAMPIONSHIPS when a title is defended, or "" if non-title.
             - Set mainEvent=true ONLY on the final segment.
             - Balance Face vs Heel matchups and escalate active feuds.
-            - Respect morale, backstage vibe, and ring wear: avoid clean losses for Volatile/Ego-Driven stars or heavy-wear talent, and pair Tag Partners when booking tag action.
+            - Respect morale, backstage vibe, and ring wear: avoid clean losses for Volatile/Ego-Driven stars or heavy-wear talent, and note that hyper-violent stipulations carry higher injury risk.
         """.trimIndent()
 
         val rawJson = runWithFallback(primaryCardModel, fallbackCardModel) { model ->

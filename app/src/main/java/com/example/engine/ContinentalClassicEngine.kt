@@ -10,6 +10,7 @@ import com.example.model.ContractType
 import com.example.model.DivisionType
 import com.example.model.ExpiringContractTarget
 import com.example.model.FinishType
+import com.example.model.GameDifficulty
 import com.example.model.RivalPromotion
 import com.example.model.SegmentKind
 import com.example.model.Wrestler
@@ -35,16 +36,24 @@ object ContinentalClassicEngine {
         C2_TAG_REGEX.find(aiNotes)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
 
     /**
-     * Picks 12 top active main-roster contenders (preferring Heavyweight/Midcard/Main Event talent)
-     * split into 6 Blue League + 6 Gold League entrants.
+     * Picks 12 top active main-roster contenders split into 6 Blue League + 6 Gold League entrants.
      */
-    fun pickDefaultEntrants(wrestlers: List<Wrestler>): Pair<List<Wrestler>, List<Wrestler>> {
-        val pool = wrestlers
-            .filter { it.canCompeteOnShow && it.divisionEnum != DivisionType.WOMENS }
-            .sortedByDescending { it.overallPower * 2 + it.overness.toInt() }
-            .ifEmpty {
-                wrestlers.filter { it.canCompeteOnShow }.sortedByDescending { it.overallPower }
-            }
+    fun pickDefaultEntrants(
+        wrestlers: List<Wrestler>,
+        division: String = "MENS"
+    ): Pair<List<Wrestler>, List<Wrestler>> {
+        val pool = if (division == "WOMENS") {
+            wrestlers
+                .filter { it.canCompeteOnShow && it.divisionEnum == DivisionType.WOMENS }
+                .sortedByDescending { it.overallPower * 2 + it.overness.toInt() }
+        } else {
+            wrestlers
+                .filter { it.canCompeteOnShow && it.divisionEnum != DivisionType.WOMENS }
+                .sortedByDescending { it.overallPower * 2 + it.overness.toInt() }
+                .ifEmpty {
+                    wrestlers.filter { it.canCompeteOnShow }.sortedByDescending { it.overallPower }
+                }
+        }
         val chosen = pool.take(12)
         val blue = mutableListOf<Wrestler>()
         val gold = mutableListOf<Wrestler>()
@@ -54,15 +63,38 @@ object ContinentalClassicEngine {
         return blue to gold
     }
 
+    fun activeWomensTournament(tournaments: List<ContinentalClassicTournament>): ContinentalClassicTournament? =
+        tournaments.firstOrNull { it.isWomensDivision && it.status != "COMPLETE" }
+
+    fun womensCooldownRemainingWeeks(
+        tournaments: List<ContinentalClassicTournament>,
+        currentWeek: Long
+    ): Long {
+        if (activeWomensTournament(tournaments) != null) return 0L
+        val latestWomens = tournaments
+            .filter { it.isWomensDivision }
+            .maxByOrNull { it.startWeek }
+            ?: return 0L
+        val unlockWeek = latestWomens.startWeek + CalendarUtils.WOMENS_C2_COOLDOWN_WEEKS
+        return (unlockWeek - currentWeek).coerceAtLeast(0L)
+    }
+
+    fun canStartWomensTournament(
+        tournaments: List<ContinentalClassicTournament>,
+        currentWeek: Long
+    ): Boolean = activeWomensTournament(tournaments) == null &&
+        womensCooldownRemainingWeeks(tournaments, currentWeek) == 0L
+
     /**
-     * Generates a Continental Classic tournament with 6 Blue League & 6 Gold League entrants
-     * and all 30 true round-robin matches (5 rounds x 3 matches per league) mapped cleanly across November.
+     * Generates a Men's (November) or Women's (year-round, 1 per 52 weeks) Continental Classic
+     * with 6 Blue League & 6 Gold League entrants and all 30 true round-robin matches.
      */
     fun createTournamentAndSchedule(
         year: Long,
         blueEntrants: List<Wrestler>,
         goldEntrants: List<Wrestler>,
-        currentWeek: Long
+        currentWeek: Long,
+        division: String = "MENS"
     ): Pair<ContinentalClassicTournament, List<ContinentalClassicMatch>> {
         val blue6 = blueEntrants.distinctBy { it.id }.take(6)
         val gold6 = goldEntrants.distinctBy { it.id }.filter { g -> blue6.none { it.id == g.id } }.take(6)
@@ -70,14 +102,16 @@ object ContinentalClassicEngine {
             "Continental Classic requires 6 Blue League and 6 Gold League wrestlers."
         }
 
-        val startWeek = CalendarUtils.novemberStartWeekForYear(year)
-        val tournamentId = "c2_y$year"
-        val isActiveNow = currentWeek in startWeek..(startWeek + 4L)
+        val isWomens = division == "WOMENS"
+        val startWeek = if (isWomens) currentWeek.coerceAtLeast(1L) else CalendarUtils.novemberStartWeekForYear(year)
+        val tournamentId = if (isWomens) "c2_womens_w$startWeek" else "c2_y$year"
+        val status = if (isWomens || currentWeek in startWeek..(startWeek + 4L)) "IN_PROGRESS" else "PLANNED"
 
         val tournament = ContinentalClassicTournament(
             id = tournamentId,
             year = year,
-            status = if (isActiveNow) "IN_PROGRESS" else "PLANNED",
+            division = if (isWomens) "WOMENS" else "MENS",
+            status = status,
             startWeek = startWeek,
             blueEntrantIds = blue6.map { it.id },
             blueEntrantNames = blue6.map { it.name },
@@ -303,10 +337,16 @@ object ContinentalClassicEngine {
         match: ContinentalClassicMatch,
         orderIndex: Long,
         titles: List<Championship>,
-        isMainEvent: Boolean = false
+        isMainEvent: Boolean = false,
+        tournamentDivision: String = "MENS"
     ): CardSegment {
-        val continentalTitle = if (match.stage == "FINAL") {
-            titles.firstOrNull { it.name.contains("Continental", ignoreCase = true) || it.shortName.contains("Continental", ignoreCase = true) }
+        val isWomens = tournamentDivision == "WOMENS" || match.tournamentId.contains("womens", ignoreCase = true)
+        val targetTitle = if (match.stage == "FINAL") {
+            if (isWomens) {
+                titles.firstOrNull { it.tier == "WOMENS" }
+            } else {
+                titles.firstOrNull { it.name.contains("Continental", ignoreCase = true) || it.shortName.contains("Continental", ignoreCase = true) }
+            }
         } else null
 
         val cleanFinish = FinishType.fromRaw(match.preselectedFinish).let {
@@ -332,8 +372,8 @@ object ContinentalClassicEngine {
             winnerId = effectiveWinnerId,
             winnerName = effectiveWinnerName,
             finishType = cleanFinish.name,
-            titleId = continentalTitle?.id.orEmpty(),
-            titleName = continentalTitle?.shortName.orEmpty(),
+            titleId = targetTitle?.id.orEmpty(),
+            titleName = targetTitle?.shortName.orEmpty(),
             feudId = "",
             durationMinutes = if (match.stage == "FINAL") 24L else 18L,
             mainEvent = isMainEvent || match.stage == "FINAL",
@@ -348,26 +388,36 @@ object ContinentalClassicEngine {
         rivals: List<RivalPromotion>,
         completedWeek: Long,
         nextWeek: Long,
-        supportsWrittenContracts: Boolean
+        supportsWrittenContracts: Boolean,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER
     ): ContractExpirationOutcome {
         val updatedWrestlers = wrestlers.toMutableMap()
         val updatedTitles = titles.toMutableMap()
         val events = mutableListOf<String>()
         val maxRivalAggr = rivals.maxOfOrNull { it.aggressiveness } ?: 60L
 
-        // 1. Check active player Written contracts for open 3-month window or expiration
+        // 1. Check active player Written contracts for open 3-month window or expiration (never expire injured talent while frozen)
         var windowAlerts = 0
-        val dummySave = com.example.model.PromotionSave(shortName = "PLAYER", prestige = 85L)
-        updatedWrestlers.values.filter { it.isActiveRoster && it.isWrittenContract && it.contractExpiryWeek > 0L }.forEach { w ->
+        val dummySave = com.example.model.PromotionSave(shortName = "PLAYER", prestige = 85L, difficulty = difficulty.name)
+        updatedWrestlers.values.filter { it.isActiveRoster && it.isWrittenContract && it.contractExpiryWeek > 0L && !it.isInjured }.forEach { w ->
             if (w.contractExpiryWeek <= completedWeek) {
                 val topOffer = ContractNegotiationEngine.generateCompetingOffers(w, dummySave, rivals, maxOffers = 1).firstOrNull()
-                val poachedByRival = maxRivalAggr >= 76L && (w.overness >= 82L || w.morale < 55L) && Random.nextInt(100) < 40
+                val effectiveAggr = maxOf(maxRivalAggr, difficulty.defaultAggressiveness.toLong())
+                val poachedByRival = rivals.isNotEmpty() &&
+                    effectiveAggr >= 70L &&
+                    (w.overness >= 78L || w.morale < 62L || difficulty.ordinal >= GameDifficulty.EXPERT.ordinal) &&
+                    Random.nextInt(100) < difficulty.poachChancePercent
                 updatedWrestlers[w.id] = w.copy(
                     promotionStatus = "FREE_AGENT",
                     contractType = ContractType.VERBAL.name,
                     contractExpiryWeek = 0L,
                     brandStatus = "MAIN",
-                    morale = 65L
+                    morale = 65L,
+                    salary = if (poachedByRival && difficulty.ordinal >= GameDifficulty.INTERMEDIATE.ordinal) {
+                        ((w.salary * 1.15).toLong() / 500L) * 500L
+                    } else {
+                        w.salary
+                    }
                 )
                 updatedTitles.values.filter { it.holderId == w.id }.forEach { t ->
                     updatedTitles[t.id] = t.copy(holderId = "", holderName = "Vacant", defenses = 0L)
@@ -449,6 +499,45 @@ object ContinentalClassicEngine {
                     }
                     events.add("Blockbuster Debut: ${target.name}'s ${target.currentPromotion} contract expired — now active on your roster!")
                     target.copy(status = "JOINED_PLAYER")
+                }
+                target.status == "NON_COMPETE" && target.expiryWeek <= completedWeek -> {
+                    val existingByName = updatedWrestlers.values.firstOrNull { it.name.equals(target.name, ignoreCase = true) }
+                    if (existingByName == null) {
+                        val faWrestler = Wrestler(
+                            id = target.wrestlerId.ifBlank { "nc_fa_${target.id}" },
+                            name = target.name,
+                            nickname = target.nickname,
+                            promotionStatus = "FREE_AGENT",
+                            contractType = ContractType.VERBAL.name,
+                            disposition = target.disposition,
+                            push = target.push,
+                            division = target.division,
+                            gimmick = target.gimmick,
+                            finisher = target.finisher,
+                            brawl = target.brawl,
+                            speed = target.speed,
+                            technical = target.technical,
+                            charisma = target.charisma,
+                            overness = target.overness,
+                            stamina = 95L,
+                            morale = 68L,
+                            temperament = target.temperament,
+                            fatigue = 5L,
+                            tagChemistry = 78L,
+                            attitude = target.attitude,
+                            moneyPriority = target.moneyPriority,
+                            cardPositionPriority = target.cardPositionPriority,
+                            friendshipPriority = target.friendshipPriority,
+                            loyaltyPriority = target.loyaltyPriority,
+                            salary = target.salary,
+                            brandStatus = "MAIN",
+                            contractExpiryWeek = 0L
+                        )
+                        updatedWrestlers[faWrestler.id] = faWrestler
+                        newlyJoined.add(faWrestler)
+                    }
+                    events.add("90-Day Clause Cleared: ${target.name} completed their ${target.currentPromotion} non-compete and entered Free Agency!")
+                    target.copy(status = "CLEARED_FREE_AGENT")
                 }
                 target.status == "AVAILABLE" && target.expiryWeek <= completedWeek -> {
                     target.copy(

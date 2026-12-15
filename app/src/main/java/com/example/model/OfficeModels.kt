@@ -52,9 +52,35 @@ data class RivalPromotion(
     val lastShowRating: Long = 0L,
     val topChampion: String = "",
     val recentHeadline: String = "",
+    val weeklyRevenue: Long = 0L,
+    val weeklyExpenses: Long = 0L,
+    val lastNetProfit: Long = 0L,
+    val consecutiveLossWeeks: Long = 0L,
+    val financialStatus: String = "HEALTHY", // HEALTHY, STRUGGLING, FOR_SALE, ACQUIRED, BANKRUPT
+    val buyoutTargetPromotion: String = "", // WWE or AEW when FOR_SALE
+    val buyoutAskingPrice: Long = 0L,
+    val ownedByPromotion: String = "", // WWE or AEW when ACQUIRED
+    val partneredWithAew: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val isBankrupt: Boolean get() = financialStatus == "BANKRUPT"
+    val isAcquired: Boolean get() = financialStatus == "ACQUIRED"
+    val isForSale: Boolean get() = financialStatus == "FOR_SALE"
+    val isOperational: Boolean get() = !isBankrupt && !isAcquired
+
+    fun isBuyoutOfferFor(playerShortName: String): Boolean =
+        isForSale && buyoutTargetPromotion.equals(playerShortName, ignoreCase = true) && buyoutAskingPrice > 0L
+
+    val financialStatusLabel: String
+        get() = when (financialStatus) {
+            "BANKRUPT" -> "Bankrupt"
+            "ACQUIRED" -> "Acquired (${ownedByPromotion.ifBlank { "Major" }})"
+            "FOR_SALE" -> "For Sale (${buyoutTargetPromotion})"
+            "STRUGGLING" -> "Struggling"
+            else -> "Healthy"
+        }
+
     val aggressivenessLabel: String
         get() = when {
             aggressiveness >= 80L -> "Cutthroat"
@@ -77,6 +103,15 @@ data class RivalPromotion(
         "lastShowRating" to lastShowRating,
         "topChampion" to topChampion,
         "recentHeadline" to recentHeadline,
+        "weeklyRevenue" to weeklyRevenue.coerceAtLeast(0L),
+        "weeklyExpenses" to weeklyExpenses.coerceAtLeast(0L),
+        "lastNetProfit" to lastNetProfit,
+        "consecutiveLossWeeks" to consecutiveLossWeeks.coerceIn(0L, 500L),
+        "financialStatus" to financialStatus,
+        "buyoutTargetPromotion" to buyoutTargetPromotion.take(16),
+        "buyoutAskingPrice" to buyoutAskingPrice.coerceAtLeast(0L),
+        "ownedByPromotion" to ownedByPromotion.take(16),
+        "partneredWithAew" to partneredWithAew,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -90,16 +125,23 @@ data class SponsorDeal(
     val category: String = "",
     val advertiserPrestige: Long = 50L,
     val minPromotionPrestige: Long = 40L,
+    val minExposureLevel: Long = 35L,
     val weeklyPayout: Long = 50_000L,
     val signingBonus: Long = 100_000L,
     val merchBoostPercent: Long = 10L,
-    val weeksRemaining: Long = 8L,
+    val weeksRemaining: Long = TERM_WEEKS,
     val status: String = "AVAILABLE", // AVAILABLE, ACTIVE, EXPIRED
+    val signedAtPrestige: Long = 0L,
+    val signedAtExposure: Long = 0L,
+    val renewalStatus: String = "NONE", // NONE, RENEWED, REFUSED
+    val lastEvaluatedWeek: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val isActive: Boolean get() = status == "ACTIVE"
     val isAvailable: Boolean get() = status == "AVAILABLE"
+    val inRenewalWindow: Boolean get() = isActive && weeksRemaining in 1L..RENEWAL_WINDOW_WEEKS
+    val isRefusedRenewal: Boolean get() = renewalStatus == "REFUSED"
 
     val prestigeTierLabel: String
         get() = when {
@@ -113,14 +155,25 @@ data class SponsorDeal(
         "category" to category,
         "advertiserPrestige" to advertiserPrestige,
         "minPromotionPrestige" to minPromotionPrestige,
+        "minExposureLevel" to minExposureLevel.coerceIn(0L, 100L),
         "weeklyPayout" to weeklyPayout,
         "signingBonus" to signingBonus,
         "merchBoostPercent" to merchBoostPercent,
         "weeksRemaining" to weeksRemaining,
         "status" to status,
+        "signedAtPrestige" to signedAtPrestige.coerceIn(0L, 100L),
+        "signedAtExposure" to signedAtExposure.coerceIn(0L, 100L),
+        "renewalStatus" to renewalStatus,
+        "lastEvaluatedWeek" to lastEvaluatedWeek.coerceAtLeast(0L),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
+
+    companion object {
+        const val MAX_ACTIVE_SPONSORS = 5
+        const val TERM_WEEKS = 24L
+        const val RENEWAL_WINDOW_WEEKS = 12L
+    }
 }
 
 @Keep

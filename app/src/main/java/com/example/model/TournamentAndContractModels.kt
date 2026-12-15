@@ -16,6 +16,7 @@ object CalendarUtils {
     const val MONTHS_PER_YEAR = 12L
     const val WEEKS_PER_YEAR = WEEKS_PER_MONTH * MONTHS_PER_YEAR // 48
     const val NEGOTIATION_WINDOW_WEEKS = 12L // 3 months = 12 weeks
+    const val WOMENS_C2_COOLDOWN_WEEKS = 52L
 
     private val MONTH_NAMES = listOf(
         "January", "February", "March", "April", "May", "June",
@@ -52,6 +53,7 @@ object CalendarUtils {
 data class ContinentalClassicTournament(
     @DocumentId val id: String = "",
     val year: Long = 1L,
+    val division: String = "MENS", // MENS or WOMENS
     val status: String = "PLANNED", // PLANNED, IN_PROGRESS, COMPLETE
     val startWeek: Long = 41L,
     val blueEntrantIds: List<String> = emptyList(),
@@ -63,8 +65,13 @@ data class ContinentalClassicTournament(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val isWomensDivision: Boolean get() = division == "WOMENS"
+    val tournamentTitle: String
+        get() = if (isWomensDivision) "Women's Continental Classic" else "Continental Classic (Year $year)"
+
     fun toCreateMap(): Map<String, Any> = mapOf(
         "year" to year,
+        "division" to division,
         "status" to status,
         "startWeek" to startWeek,
         "blueEntrantIds" to blueEntrantIds.take(6),
@@ -163,16 +170,19 @@ data class ExpiringContractTarget(
     val loyaltyPriority: Long = 65L,
     val salary: Long = 28_000L,
     val expiryWeek: Long = 10L,
-    val status: String = "AVAILABLE", // AVAILABLE, PRE_SIGNED, JOINED_PLAYER, RENEWED_BY_RIVAL
+    val status: String = "AVAILABLE", // AVAILABLE, NON_COMPETE, CLEARED_FREE_AGENT, PRE_SIGNED, JOINED_PLAYER, RENEWED_BY_RIVAL
     val offeredContractType: String = ContractType.WRITTEN.name,
     val offeredTermWeeks: Long = 48L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val attitudeEnum: WrestlerAttitude get() = WrestlerAttitude.fromRaw(attitude)
+    val isNonCompeteNotice: Boolean get() = status == "NON_COMPETE"
+    val requiresWrittenDealInPrinciple: Boolean get() = isNonCompeteNotice
 
     fun canNegotiate(currentWeek: Long): Boolean =
-        status == "AVAILABLE" && (expiryWeek - currentWeek) <= CalendarUtils.NEGOTIATION_WINDOW_WEEKS
+        (status == "AVAILABLE" || status == "NON_COMPETE") &&
+            (expiryWeek - currentWeek) <= CalendarUtils.NEGOTIATION_WINDOW_WEEKS
 
     fun weeksRemaining(currentWeek: Long): Long = (expiryWeek - currentWeek).coerceAtLeast(0L)
 

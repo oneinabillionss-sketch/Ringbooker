@@ -110,6 +110,8 @@ fun WrestlerDatabaseEditorDialog(
     var cardPositionPriority by remember { mutableFloatStateOf(initial.cardPositionPriority.toFloat()) }
     var friendshipPriority by remember { mutableFloatStateOf(initial.friendshipPriority.toFloat()) }
     var loyaltyPriority by remember { mutableFloatStateOf(initial.loyaltyPriority.toFloat()) }
+    var injuryName by remember { mutableStateOf(initial.injuryName) }
+    var injuryWeeksText by remember { mutableStateOf(initial.injuryWeeksRemaining.toString()) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     Dialog(
@@ -341,6 +343,26 @@ fun WrestlerDatabaseEditorDialog(
                     DbStatSlider("Card Position Priority", cardPositionPriority, FaceCyan, testTag = "db_card_priority") { cardPositionPriority = it }
                     DbStatSlider("Friendships Priority", friendshipPriority, RingEmerald, testTag = "db_friendship_priority") { friendshipPriority = it }
                     DbStatSlider("Loyalty Priority", loyaltyPriority, RingEmerald, testTag = "db_loyalty_priority") { loyaltyPriority = it }
+
+                    HorizontalDivider(color = ArenaOutline)
+                    Text("Medical & Injury Status", style = MaterialTheme.typography.labelLarge, color = RingCrimsonLight)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = injuryName,
+                            onValueChange = { if (it.length <= 80) injuryName = it },
+                            label = { Text("Injury Diagnosis (blank if healthy)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1.7f).testTag("db_injury_name")
+                        )
+                        OutlinedTextField(
+                            value = injuryWeeksText,
+                            onValueChange = { if (it.all(Char::isDigit) && it.length <= 3) injuryWeeksText = it },
+                            label = { Text("Weeks Out") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("db_injury_weeks")
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -394,7 +416,11 @@ fun WrestlerDatabaseEditorDialog(
                                 wins = (winsText.toLongOrNull() ?: initial.wins).coerceAtLeast(0L),
                                 losses = (lossesText.toLongOrNull() ?: initial.losses).coerceAtLeast(0L),
                                 tagPartnerId = tagPartnerId,
-                                tagPartnerName = tagPartnerName
+                                tagPartnerName = tagPartnerName,
+                                injuryWeeksRemaining = (injuryWeeksText.toLongOrNull() ?: 0L).coerceIn(0L, 104L),
+                                injuryName = if ((injuryWeeksText.toLongOrNull() ?: 0L) > 0L) {
+                                    injuryName.trim().ifBlank { "In-Ring Injury" }.take(80)
+                                } else ""
                             )
                             onSave(updated)
                         },

@@ -91,16 +91,39 @@ fun ContinentalClassicDialog(
     tournaments: List<ContinentalClassicTournament>,
     tournamentMatches: List<ContinentalClassicMatch>,
     isBusy: Boolean,
-    onLaunchTournament: (List<Wrestler>?, List<Wrestler>?) -> Unit,
+    onLaunchTournament: (String, List<Wrestler>?, List<Wrestler>?) -> Unit,
     onUpdateMatchPlan: (String, Long, String, String, FinishType) -> Unit,
     onQueueWeekToCard: (Long?) -> Unit,
     onGenerateNextKnockoutRound: (ContinentalClassicTournament) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val targetYear = CalendarUtils.nextOrActiveNovemberYear(currentWeek)
-    val startWeekForTarget = CalendarUtils.novemberStartWeekForYear(targetYear)
-    val currentTournament = remember(tournaments, targetYear) {
-        tournaments.firstOrNull { it.year == targetYear } ?: tournaments.maxByOrNull { it.year }
+    var selectedDivision by remember { mutableStateOf("MENS") }
+    val targetYear = if (selectedDivision == "WOMENS") {
+        CalendarUtils.seasonYear(currentWeek)
+    } else {
+        CalendarUtils.nextOrActiveNovemberYear(currentWeek)
+    }
+    val startWeekForTarget = if (selectedDivision == "WOMENS") {
+        currentWeek
+    } else {
+        CalendarUtils.novemberStartWeekForYear(targetYear)
+    }
+
+    val canStartWomens = remember(tournaments, currentWeek) {
+        ContinentalClassicEngine.canStartWomensTournament(tournaments, currentWeek)
+    }
+    val womensCooldown = remember(tournaments, currentWeek) {
+        ContinentalClassicEngine.womensCooldownRemainingWeeks(tournaments, currentWeek)
+    }
+
+    val currentTournament = remember(tournaments, selectedDivision, targetYear, canStartWomens) {
+        if (selectedDivision == "WOMENS") {
+            ContinentalClassicEngine.activeWomensTournament(tournaments)
+                ?: if (!canStartWomens) tournaments.filter { it.isWomensDivision }.maxByOrNull { it.startWeek } else null
+        } else {
+            tournaments.firstOrNull { !it.isWomensDivision && it.year == targetYear }
+                ?: tournaments.filter { !it.isWomensDivision }.maxByOrNull { it.year }
+        }
     }
 
     Dialog(
@@ -134,12 +157,16 @@ fun ContinentalClassicDialog(
                         Icon(Icons.Filled.EmojiEvents, contentDescription = null, tint = ChampionshipGold)
                         Column {
                             Text(
-                                text = "CONTINENTAL CLASSIC",
+                                text = if (selectedDivision == "WOMENS") "WOMEN'S CONTINENTAL CLASSIC" else "CONTINENTAL CLASSIC",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = ChampionshipGold
                             )
                             Text(
-                                text = "${CalendarUtils.formattedDate(currentWeek)} • Every November (Wks $startWeekForTarget–${startWeekForTarget + 3})",
+                                text = if (selectedDivision == "WOMENS") {
+                                    "${CalendarUtils.formattedDate(currentWeek)} • Anytime (1 per 52 wks)"
+                                } else {
+                                    "${CalendarUtils.formattedDate(currentWeek)} • Every November (Wks $startWeekForTarget–${startWeekForTarget + 3})"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -153,13 +180,56 @@ fun ContinentalClassicDialog(
                     }
                 }
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(ArenaElevated)
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedDivision == "MENS",
+                        onClick = { selectedDivision = "MENS" },
+                        label = { Text("Men's (Nov)") },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ChampionshipGold,
+                            selectedLabelColor = ArenaObsidian
+                        ),
+                        modifier = Modifier.testTag("c2_div_mens")
+                    )
+                    FilterChip(
+                        selected = selectedDivision == "WOMENS",
+                        onClick = { selectedDivision = "WOMENS" },
+                        label = {
+                            Text(
+                                if (womensCooldown > 0L) "Women's (${womensCooldown}w CD)" else "Women's (Ready)"
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = FaceCyan,
+                            selectedLabelColor = ArenaObsidian
+                        ),
+                        modifier = Modifier.testTag("c2_div_womens")
+                    )
+                }
+
+                if (selectedDivision == "WOMENS" && womensCooldown > 0L && currentTournament?.status == "COMPLETE") {
+                    Text(
+                        text = "Cooldown active: Next Women's Continental Classic unlocks in $womensCooldown week(s) (1 every 52 weeks).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarningAmber,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                }
+
                 if (currentTournament == null) {
                     C2SetupView(
+                        division = selectedDivision,
                         targetYear = targetYear,
                         startWeek = startWeekForTarget,
                         activeRoster = activeRoster,
                         isBusy = isBusy,
-                        onLaunchTournament = onLaunchTournament
+                        onLaunchTournament = { blue, gold -> onLaunchTournament(selectedDivision, blue, gold) }
                     )
                 } else {
                     C2ActiveTournamentView(
@@ -180,16 +250,27 @@ fun ContinentalClassicDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun C2SetupView(
+    division: String,
     targetYear: Long,
     startWeek: Long,
     activeRoster: List<Wrestler>,
     isBusy: Boolean,
     onLaunchTournament: (List<Wrestler>?, List<Wrestler>?) -> Unit
 ) {
-    val defaultPair = remember(activeRoster) { ContinentalClassicEngine.pickDefaultEntrants(activeRoster) }
+    val isWomens = division == "WOMENS"
+    val eligibleRoster = remember(activeRoster, isWomens) {
+        if (isWomens) {
+            activeRoster.filter { it.divisionEnum == com.example.model.DivisionType.WOMENS }
+        } else {
+            activeRoster.filter { it.divisionEnum != com.example.model.DivisionType.WOMENS }
+        }
+    }
+    val defaultPair = remember(activeRoster, division) {
+        ContinentalClassicEngine.pickDefaultEntrants(activeRoster, division)
+    }
     val blueList = remember(defaultPair) { mutableStateListOf<Wrestler>().apply { addAll(defaultPair.first) } }
     val goldList = remember(defaultPair) { mutableStateListOf<Wrestler>().apply { addAll(defaultPair.second) } }
-    var customizeField by remember { mutableStateOf(false) }
+    var customizeField by remember(division) { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -203,15 +284,26 @@ private fun C2SetupView(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
-                        text = "TRUE AEW CONTINENTAL CLASSIC FORMAT (YEAR $targetYear)",
+                        text = if (isWomens) {
+                            "WOMEN'S CONTINENTAL CLASSIC (ANYTIME • 1/52 WKS)"
+                        } else {
+                            "TRUE AEW CONTINENTAL CLASSIC FORMAT (YEAR $targetYear)"
+                        },
                         style = MaterialTheme.typography.labelLarge,
-                        color = ChampionshipGold
+                        color = if (isWomens) FaceCyan else ChampionshipGold
                     )
                     Text(
-                        text = "• 12 competitors split into Blue League (6) & Gold League (6)\n" +
-                            "• 30 round-robin matches across November (Weeks $startWeek–${startWeek + 3})\n" +
-                            "• Strict 20-minute time limit & no interference (Win = 3 pts, Draw = 1 pt)\n" +
-                            "• Semifinals: Blue #1 vs Gold #2 & Gold #1 vs Blue #2 -> Final",
+                        text = if (isWomens) {
+                            "• 12 Women's division stars split into Blue League (6) & Gold League (6)\n" +
+                                "• Can launch at any point in the year (once every 52 weeks)\n" +
+                                "• Strict 20-minute time limit & no interference (Win = 3 pts, Draw = 1 pt)\n" +
+                                "• Semifinals: Blue #1 vs Gold #2 & Gold #1 vs Blue #2 -> Women's Final"
+                        } else {
+                            "• 12 competitors split into Blue League (6) & Gold League (6)\n" +
+                                "• 30 round-robin matches across November (Weeks $startWeek–${startWeek + 3})\n" +
+                                "• Strict 20-minute time limit & no interference (Win = 3 pts, Draw = 1 pt)\n" +
+                                "• Semifinals: Blue #1 vs Gold #2 & Gold #1 vs Blue #2 -> Final"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
                     )
@@ -222,12 +314,21 @@ private fun C2SetupView(
         item {
             Button(
                 onClick = { onLaunchTournament(null, null) },
-                enabled = !isBusy && activeRoster.size >= 12,
-                colors = ButtonDefaults.buttonColors(containerColor = ChampionshipGold, contentColor = ArenaObsidian),
+                enabled = !isBusy && eligibleRoster.size >= 12,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isWomens) FaceCyan else ChampionshipGold,
+                    contentColor = ArenaObsidian
+                ),
                 modifier = Modifier.fillMaxWidth().height(50.dp).testTag("c2_auto_launch_button")
             ) {
                 Text(
-                    text = "Plan Year $targetYear C2 (Auto-Pick Top 12)",
+                    text = if (eligibleRoster.size < 12) {
+                        "Need 12 Active ${if (isWomens) "Women's" else "Men's"} Stars (${eligibleRoster.size}/12)"
+                    } else if (isWomens) {
+                        "Launch Women's C2 Now (Auto-Pick Top 12)"
+                    } else {
+                        "Plan Year $targetYear C2 (Auto-Pick Top 12)"
+                    },
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -259,7 +360,7 @@ private fun C2SetupView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    activeRoster.sortedByDescending { it.overness }.take(30).forEach { w ->
+                    eligibleRoster.sortedByDescending { it.overness }.take(30).forEach { w ->
                         val inBlue = blueList.any { it.id == w.id }
                         val inGold = goldList.any { it.id == w.id }
                         val labelSuffix = when {

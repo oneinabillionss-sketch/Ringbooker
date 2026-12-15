@@ -774,3 +774,271 @@ test("Wrestler and ExpiringContractTarget support hidden attitude and priority f
     })
   );
 });
+
+test("Rules enforce bookingVision, wrestler injuries/partnerships, tournament divisions, and rival financials/buyouts", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const saveRef = aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc(SAVE_ID);
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    saveRef.set({
+      ...validSavePayload(ALICE_UID),
+      bookingVision: "Showcase Women's division & Trios long-term storytelling",
+    })
+  );
+  await assertSucceeds(
+    saveRef.update({
+      bookingVision: "Elevated workrate classics and Forbidden Door crossovers",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  const wRef = saveRef.collection("wrestlers").doc("aew_partner_star");
+  await assertSucceeds(
+    wRef.set({
+      ...validWrestlerPayload(),
+      name: "Kazuchika Okada",
+      injuryName: "Acromioclavicular Separation",
+      injuryWeeksRemaining: 6,
+      partnerPromotion: "NJPW",
+      partnershipDealType: "DUAL_CONTRACT",
+    })
+  );
+  await assertSucceeds(
+    wRef.update({
+      injuryWeeksRemaining: 5,
+      partnershipDealType: "PER_APPEARANCE",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    wRef.update({
+      partnershipDealType: "LIFETIME_LOAN",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    wRef.update({
+      injuryWeeksRemaining: 200,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  const womensTourRef = saveRef.collection("tournaments").doc("c2_womens_w10");
+  await assertSucceeds(
+    womensTourRef.set({
+      year: 1,
+      division: "WOMENS",
+      status: "IN_PROGRESS",
+      startWeek: 10,
+      blueEntrantIds: ["b1", "b2", "b3", "b4", "b5", "b6"],
+      blueEntrantNames: ["B1", "B2", "B3", "B4", "B5", "B6"],
+      goldEntrantIds: ["g1", "g2", "g3", "g4", "g5", "g6"],
+      goldEntrantNames: ["G1", "G2", "G3", "G4", "G5", "G6"],
+      championId: "",
+      championName: "",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    womensTourRef.update({
+      division: "CRUISERWEIGHT",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  const rivalRef = saveRef.collection("rivals").doc("tna");
+  await assertSucceeds(
+    rivalRef.set({
+      presetId: "tna",
+      name: "TNA Wrestling",
+      shortName: "TNA",
+      circuit: "NATIONAL",
+      style: "WORKRATE_HYBRID",
+      prestige: 74,
+      tvRating: 0.95,
+      cash: 420000,
+      aggressiveness: 60,
+      lastShowName: "TNA Impact",
+      lastShowRating: 72,
+      topChampion: "Moose",
+      recentHeadline: "TNA seeks strategic buyout partner.",
+      weeklyRevenue: 210000,
+      weeklyExpenses: 245000,
+      lastNetProfit: -35000,
+      consecutiveLossWeeks: 3,
+      financialStatus: "FOR_SALE",
+      buyoutTargetPromotion: "WWE",
+      buyoutAskingPrice: 1034000,
+      ownedByPromotion: "",
+      partneredWithAew: true,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    rivalRef.update({
+      financialStatus: "ACQUIRED",
+      ownedByPromotion: "WWE",
+      buyoutTargetPromotion: "",
+      buyoutAskingPrice: 0,
+      partneredWithAew: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    rivalRef.update({
+      financialStatus: "PRIVATIZED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("Rules support releaseRequested, 6-month sponsor exposure/renewal rules, and NON_COMPETE targets", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const saveRef = aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc(SAVE_ID);
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(saveRef.set(validSavePayload(ALICE_UID)));
+
+  // Wrestler releaseRequested boolean create & update
+  const wRef = saveRef.collection("wrestlers").doc("tpw_unhappy");
+  await assertSucceeds(
+    wRef.set({
+      ...validWrestlerPayload(),
+      morale: 34,
+      releaseRequested: true,
+    })
+  );
+  await assertSucceeds(
+    wRef.update({
+      releaseRequested: false,
+      morale: 64,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    wRef.update({
+      releaseRequested: "yes",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Sponsor 6-month (24w) exposure + 90-day renewal fields
+  const sponsorRef = saveRef.collection("sponsors").doc("sp_mega_energy");
+  await assertSucceeds(
+    sponsorRef.set({
+      brandName: "Apex Energy",
+      category: "Beverage",
+      advertiserPrestige: 88,
+      minPromotionPrestige: 70,
+      minExposureLevel: 62,
+      weeklyPayout: 145000,
+      signingBonus: 320000,
+      merchBoostPercent: 12,
+      weeksRemaining: 24,
+      status: "ACTIVE",
+      signedAtPrestige: 80,
+      signedAtExposure: 72,
+      renewalStatus: "NONE",
+      lastEvaluatedWeek: 1,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    sponsorRef.update({
+      weeksRemaining: 28,
+      weeklyPayout: 175000,
+      signingBonus: 262500,
+      signedAtPrestige: 88,
+      signedAtExposure: 82,
+      renewalStatus: "RENEWED",
+      lastEvaluatedWeek: 20,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertSucceeds(
+    sponsorRef.update({
+      renewalStatus: "REFUSED",
+      lastEvaluatedWeek: 21,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    sponsorRef.update({
+      renewalStatus: "AUTO_EXTEND",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // 90-day NON_COMPETE & CLEARED_FREE_AGENT target statuses
+  const ncRef = saveRef.collection("contract_targets").doc("nc_wwe_star");
+  await assertSucceeds(
+    ncRef.set({
+      wrestlerId: "wwe_star_nc",
+      name: "Notice Period Star",
+      nickname: "The Freebird",
+      currentPromotion: "WWE",
+      disposition: "FACE",
+      push: "UPPER_MIDCARD",
+      division: "HEAVYWEIGHT",
+      gimmick: "Veteran Workhorse",
+      finisher: "Midnight Express",
+      brawl: 82,
+      speed: 84,
+      technical: 88,
+      charisma: 86,
+      overness: 84,
+      salary: 32000,
+      expiryWeek: 13,
+      status: "NON_COMPETE",
+      offeredContractType: "WRITTEN",
+      offeredTermWeeks: 48,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    ncRef.update({
+      status: "CLEARED_FREE_AGENT",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+
+test("PromotionSave enforces valid GameDifficulty enum tiers on create and update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const saveRef = aliceDb.collection("users").doc(ALICE_UID).collection("saves").doc("diff_save");
+
+  await assertSucceeds(
+    saveRef.set({
+      ...validSavePayload(ALICE_UID),
+      difficulty: "BEGINNER",
+    })
+  );
+
+  for (const tier of ["EASY", "INTERMEDIATE", "EXPERT", "DIABOLICAL"]) {
+    await assertSucceeds(
+      saveRef.update({
+        difficulty: tier,
+        updatedAt: new Date(Date.now() - 500),
+      })
+    );
+  }
+
+  await assertFails(
+    saveRef.update({
+      difficulty: "NIGHTMARE",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    saveRef.update({
+      difficulty: 5,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+});
+

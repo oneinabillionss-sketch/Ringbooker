@@ -1,7 +1,9 @@
 package com.example.data
 
+import com.example.engine.BusinessAndRivalsEngine
 import com.example.engine.ContinentalClassicEngine
 import com.example.engine.SimulationOutcome
+import com.example.engine.SponsorRenewalEvaluation
 import com.example.model.AiCardProposal
 import com.example.model.ArenaBooking
 import com.example.model.ArenaTier
@@ -14,6 +16,7 @@ import com.example.model.Disposition
 import com.example.model.ExpiringContractTarget
 import com.example.model.Feud
 import com.example.model.FinishType
+import com.example.model.GameDifficulty
 import com.example.model.PressConferenceRecord
 import com.example.model.PromotionSave
 import com.example.model.PushLevel
@@ -160,11 +163,15 @@ class RingBookerRepository(
     fun observeContractTargets(userId: String, saveId: String): Flow<List<ExpiringContractTarget>> =
         tournamentRepository.observeContractTargets(userId, saveId)
 
-    suspend fun createCareerFromPreset(presetId: String, aiAggressiveness: Int = 65): Result<String> {
+    suspend fun createCareerFromPreset(
+        presetId: String,
+        aiAggressiveness: Int = 65,
+        difficulty: GameDifficulty = GameDifficulty.BEGINNER
+    ): Result<String> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/saves"
         return try {
             val uid = requireUserId()
-            val bundle = ModernRosters.buildSeededCareer(presetId, uid, aiAggressiveness)
+            val bundle = ModernRosters.buildSeededCareer(presetId, uid, aiAggressiveness, difficulty)
             val saveRef = db.collection("users").document(uid).collection("saves").document()
             val saveId = saveRef.id
             path = saveRef.path
@@ -383,6 +390,9 @@ class RingBookerRepository(
                                 "losses" to w.losses,
                                 "weeklyMerchSales" to w.weeklyMerchSales,
                                 "totalMerchSales" to w.totalMerchSales,
+                                "injuryName" to w.injuryName.take(80),
+                                "injuryWeeksRemaining" to w.injuryWeeksRemaining.coerceIn(0L, 104L),
+                                "releaseRequested" to w.releaseRequested,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         )
@@ -392,8 +402,17 @@ class RingBookerRepository(
 
             outcome.newlyJoinedWrestlers.forEach { newW ->
                 if (newW.id.isNotBlank()) {
-                    val ref = saveRef.collection("wrestlers").document(newW.id)
-                    ops.add { batch -> batch.set(ref, newW.toCreateMap()) }
+                    val cleanId = BusinessAndRivalsEngine.sanitizeDocId(newW.id)
+                    val ref = saveRef.collection("wrestlers").document(cleanId)
+                    ops.add { batch -> batch.set(ref, newW.copy(id = cleanId).toCreateMap()) }
+                }
+            }
+
+            outcome.newlyCreatedContractTargets.forEach { newTarget ->
+                if (newTarget.id.isNotBlank()) {
+                    val cleanId = BusinessAndRivalsEngine.sanitizeDocId(newTarget.id)
+                    val ref = saveRef.collection("contract_targets").document(cleanId)
+                    ops.add { batch -> batch.set(ref, newTarget.copy(id = cleanId).toCreateMap()) }
                 }
             }
 
@@ -448,6 +467,15 @@ class RingBookerRepository(
                                 "lastShowRating" to r.lastShowRating,
                                 "topChampion" to r.topChampion,
                                 "recentHeadline" to r.recentHeadline.take(200),
+                                "weeklyRevenue" to r.weeklyRevenue.coerceAtLeast(0L),
+                                "weeklyExpenses" to r.weeklyExpenses.coerceAtLeast(0L),
+                                "lastNetProfit" to r.lastNetProfit,
+                                "consecutiveLossWeeks" to r.consecutiveLossWeeks.coerceAtLeast(0L),
+                                "financialStatus" to r.financialStatus,
+                                "buyoutTargetPromotion" to r.buyoutTargetPromotion.take(16),
+                                "buyoutAskingPrice" to r.buyoutAskingPrice.coerceAtLeast(0L),
+                                "ownedByPromotion" to r.ownedByPromotion.take(16),
+                                "partneredWithAew" to r.partneredWithAew,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         )
@@ -742,6 +770,33 @@ class RingBookerRepository(
                     "contractType" to ContractType.VERBAL.name,
                     "contractExpiryWeek" to 0L,
                     "morale" to 60L,
+                    "releaseRequested" to false,
+                    "partnerPromotion" to "",
+                    "partnershipDealType" to "NONE",
+                    "injuryName" to "",
+                    "injuryWeeksRemaining" to 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun denyReleaseRequest(saveId: String, wrestler: Wrestler): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/saves/$saveId/wrestlers/${wrestler.id}"
+        return try {
+            val uid = requireUserId()
+            val ref = saveDoc(uid, saveId).collection("wrestlers").document(wrestler.id)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "releaseRequested" to false,
+                    "morale" to (wrestler.morale - 4L).coerceIn(10L, 100L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -815,13 +870,15 @@ class RingBookerRepository(
             val uid = requireUserId()
             val ref = saveDoc(uid, saveId).collection("wrestlers").document(wrestler.id)
             path = ref.path
+            val nextMorale = (wrestler.morale + 6L).coerceAtMost(100L)
             ref.update(
-                mapOf(
-                    "fatigue" to (wrestler.fatigue - 25L).coerceAtLeast(0L),
-                    "stamina" to (wrestler.stamina + 15L).coerceAtMost(100L),
-                    "morale" to (wrestler.morale + 6L).coerceAtMost(100L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+                buildMap {
+                    put("fatigue", (wrestler.fatigue - 25L).coerceAtLeast(0L))
+                    put("stamina", (wrestler.stamina + 15L).coerceAtMost(100L))
+                    put("morale", nextMorale)
+                    if (nextMorale >= 60L) put("releaseRequested", false)
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
             ).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -844,13 +901,15 @@ class RingBookerRepository(
             val saveRef = saveDoc(uid, saveId)
             val wrestlerRef = saveRef.collection("wrestlers").document(wrestler.id)
             path = wrestlerRef.path
+            val nextMorale = (wrestler.morale + 15L).coerceAtMost(100L)
             val batch = db.batch()
             batch.update(
                 wrestlerRef,
-                mapOf(
-                    "morale" to (wrestler.morale + 15L).coerceAtMost(100L),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+                buildMap {
+                    put("morale", nextMorale)
+                    if (nextMorale >= 60L) put("releaseRequested", false)
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
             )
             batch.update(
                 saveRef,
@@ -903,14 +962,37 @@ class RingBookerRepository(
     suspend fun setAllRivalsAggressiveness(saveId: String, rivalIds: List<String>, aggressiveness: Long): Result<Unit> =
         officeRepository.setAllRivalsAggressiveness(saveId, rivalIds, aggressiveness)
 
-    suspend fun signSponsorDeal(saveId: String, sponsor: SponsorDeal, currentCash: Long): Result<Unit> =
-        officeRepository.signSponsorDeal(saveId, sponsor, currentCash)
+    suspend fun updateCareerDifficulty(
+        saveId: String,
+        difficulty: GameDifficulty,
+        rivalIds: List<String>,
+        syncAggressiveness: Boolean = true
+    ): Result<Unit> = officeRepository.updateCareerDifficulty(saveId, difficulty, rivalIds, syncAggressiveness)
+
+    suspend fun signSponsorDeal(save: PromotionSave, sponsor: SponsorDeal): Result<Unit> =
+        officeRepository.signSponsorDeal(save, sponsor)
+
+    suspend fun renewSponsorDeal(
+        save: PromotionSave,
+        sponsor: SponsorDeal,
+        evaluation: SponsorRenewalEvaluation
+    ): Result<Unit> = officeRepository.renewSponsorDeal(save, sponsor, evaluation)
+
+    suspend fun switchSponsorEarly(
+        save: PromotionSave,
+        expiringSponsor: SponsorDeal,
+        newSponsor: SponsorDeal
+    ): Result<Unit> = officeRepository.switchSponsorEarly(save, expiringSponsor, newSponsor)
 
     suspend fun dropSponsorDeal(saveId: String, sponsorId: String): Result<Unit> =
         officeRepository.dropSponsorDeal(saveId, sponsorId)
 
-    suspend fun scoutSponsorDeals(saveId: String, promotionPrestige: Long, existingIds: Set<String>): Result<Unit> =
-        officeRepository.scoutSponsorDeals(saveId, promotionPrestige, existingIds)
+    suspend fun scoutSponsorDeals(
+        saveId: String,
+        promotionPrestige: Long,
+        promotionExposure: Long,
+        existingIds: Set<String>
+    ): Result<Unit> = officeRepository.scoutSponsorDeals(saveId, promotionPrestige, promotionExposure, existingIds)
 
     suspend fun updateTicketPricing(saveId: String, newPrice: Long, applyToAllShows: Boolean): Result<Unit> =
         officeRepository.updateTicketPricing(saveId, newPrice, applyToAllShows)
@@ -927,6 +1009,39 @@ class RingBookerRepository(
         record: PressConferenceRecord,
         tvMomentumDelta: Double
     ): Result<Unit> = officeRepository.recordPressConference(save, activeRoster, record, tvMomentumDelta)
+
+    suspend fun updateBookingVision(saveId: String, vision: String): Result<Unit> =
+        officeRepository.updateBookingVision(saveId, vision)
+
+    suspend fun toggleAewPartnership(
+        saveId: String,
+        rival: RivalPromotion,
+        partnered: Boolean,
+        existingWrestlers: List<Wrestler>
+    ): Result<Unit> = officeRepository.toggleAewPartnership(saveId, rival, partnered, existingWrestlers)
+
+    suspend fun signPartnerTalent(
+        save: PromotionSave,
+        partnerRival: RivalPromotion,
+        partnerWrestler: Wrestler,
+        dealType: String,
+        existingWrestlers: List<Wrestler>
+    ): Result<Unit> = officeRepository.signPartnerTalent(save, partnerRival, partnerWrestler, dealType, existingWrestlers)
+
+    suspend fun sendAewTalentToPartner(
+        save: PromotionSave,
+        partnerRival: RivalPromotion,
+        wrestler: Wrestler
+    ): Result<Long> = officeRepository.sendAewTalentToPartner(save, partnerRival, wrestler)
+
+    suspend fun acceptRivalBuyout(
+        save: PromotionSave,
+        rival: RivalPromotion,
+        existingWrestlers: List<Wrestler>
+    ): Result<Int> = officeRepository.acceptRivalBuyout(save, rival, existingWrestlers)
+
+    suspend fun declineRivalBuyout(saveId: String, rival: RivalPromotion): Result<Unit> =
+        officeRepository.declineRivalBuyout(saveId, rival)
 
     suspend fun createContinentalClassic(
         saveId: String,

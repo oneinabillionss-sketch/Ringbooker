@@ -18,6 +18,7 @@
         "nextShowName": { "type": "string" },
         "pleWeek": { "type": "boolean" },
         "lastShowRating": { "type": "integer" },
+        "difficulty": { "type": "string", "enum": ["BEGINNER", "EASY", "INTERMEDIATE", "EXPERT", "DIABOLICAL"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },

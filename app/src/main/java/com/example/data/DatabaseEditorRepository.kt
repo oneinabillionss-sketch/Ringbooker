@@ -132,6 +132,11 @@ class DatabaseEditorRepository(
                         "weeklyMerchSales" to clean.weeklyMerchSales,
                         "totalMerchSales" to clean.totalMerchSales,
                         "contractExpiryWeek" to clean.contractExpiryWeek,
+                        "injuryName" to clean.injuryName,
+                        "injuryWeeksRemaining" to clean.injuryWeeksRemaining,
+                        "partnerPromotion" to clean.partnerPromotion,
+                        "partnershipDealType" to clean.partnershipDealType,
+                        "releaseRequested" to clean.releaseRequested,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -240,6 +245,7 @@ class DatabaseEditorRepository(
                     "tvNetwork" to clean.tvNetwork,
                     "nextShowName" to clean.nextShowName,
                     "pleWeek" to clean.pleWeek,
+                    "bookingVision" to clean.bookingVision,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
@@ -298,7 +304,15 @@ class DatabaseEditorRepository(
                 brandStatus = cleanBrand,
                 weeklyMerchSales = wrestler.weeklyMerchSales.coerceAtLeast(0L),
                 totalMerchSales = wrestler.totalMerchSales.coerceAtLeast(0L),
-                contractExpiryWeek = if (contract == ContractType.WRITTEN.name) wrestler.contractExpiryWeek.coerceAtLeast(0L) else 0L
+                contractExpiryWeek = if (contract == ContractType.WRITTEN.name) wrestler.contractExpiryWeek.coerceAtLeast(0L) else 0L,
+                injuryName = wrestler.injuryName.trim().take(80),
+                injuryWeeksRemaining = wrestler.injuryWeeksRemaining.coerceIn(0L, 104L),
+                partnerPromotion = wrestler.partnerPromotion.trim().take(20),
+                partnershipDealType = if (wrestler.partnershipDealType in setOf("NONE", "PER_APPEARANCE", "DUAL_CONTRACT")) {
+                    wrestler.partnershipDealType
+                } else {
+                    "NONE"
+                }
             )
         }
 
@@ -339,7 +353,8 @@ class DatabaseEditorRepository(
                 baseTicketPrice = save.baseTicketPrice.coerceIn(10L, 500L),
                 nextShowTicketPrice = save.nextShowTicketPrice.coerceIn(0L, 500L),
                 defaultVenueTier = ArenaTier.fromRaw(save.defaultVenueTier).name,
-                mediaBuzz = save.mediaBuzz.coerceIn(-50L, 100L)
+                mediaBuzz = save.mediaBuzz.coerceIn(-50L, 100L),
+                bookingVision = save.bookingVision.trim().take(800)
             )
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -66,6 +67,7 @@ import com.example.R
 import com.example.data.ModernRosters
 import com.example.data.PromotionCircuit
 import com.example.data.PromotionPreset
+import com.example.model.GameDifficulty
 import com.example.model.PromotionSave
 import com.example.ui.components.TagPill
 import com.example.ui.components.formatCurrency
@@ -76,10 +78,12 @@ import com.example.ui.theme.ArenaOutline
 import com.example.ui.theme.ChampionshipGold
 import com.example.ui.theme.FaceCyan
 import com.example.ui.theme.RingCrimson
+import com.example.ui.theme.RingCrimsonLight
 import com.example.ui.theme.RingEmerald
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.WarningAmber
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -88,13 +92,14 @@ fun PromotionPickerScreen(
     isBusy: Boolean,
     onSelectSave: (String) -> Unit,
     onDeleteSave: (String) -> Unit,
-    onStartPreset: (String, Int) -> Unit,
+    onStartPreset: (String, Int, GameDifficulty) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
     var saveToDelete by remember { mutableStateOf<PromotionSave?>(null) }
     var selectedCircuit by remember { mutableStateOf(PromotionCircuit.ALL) }
-    var aiAggressiveness by remember { mutableFloatStateOf(65f) }
+    var selectedDifficulty by remember { mutableStateOf(GameDifficulty.BEGINNER) }
+    var aiAggressiveness by remember { mutableFloatStateOf(GameDifficulty.BEGINNER.defaultAggressiveness.toFloat()) }
     val filteredPresets = remember(selectedCircuit) {
         if (selectedCircuit == PromotionCircuit.ALL) {
             ModernRosters.presets
@@ -210,6 +215,7 @@ fun PromotionPickerScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 TagPill(save.shortName, ArenaElevated, ChampionshipGold)
+                                TagPill(save.difficultyEnum.label, ArenaElevated, FaceCyan)
                                 Text(
                                     text = save.promotionName,
                                     style = MaterialTheme.typography.titleMedium,
@@ -255,8 +261,69 @@ fun PromotionPickerScreen(
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        val diffTint = when (selectedDifficulty) {
+                            GameDifficulty.BEGINNER -> RingEmerald
+                            GameDifficulty.EASY -> FaceCyan
+                            GameDifficulty.INTERMEDIATE -> ChampionshipGold
+                            GameDifficulty.EXPERT -> WarningAmber
+                            GameDifficulty.DIABOLICAL -> RingCrimsonLight
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "DIFFICULTY TIER",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ChampionshipGold
+                            )
+                            TagPill("${selectedDifficulty.label} (${selectedDifficulty.badge})", ArenaElevated, diffTint)
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            GameDifficulty.entries.forEach { tier ->
+                                val tierSelected = selectedDifficulty == tier
+                                FilterChip(
+                                    selected = tierSelected,
+                                    onClick = {
+                                        selectedDifficulty = tier
+                                        aiAggressiveness = tier.defaultAggressiveness.toFloat()
+                                    },
+                                    label = {
+                                        Text(
+                                            if (tier == GameDifficulty.BEGINNER) "Beginner (Current AI)" else tier.label
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = when (tier) {
+                                            GameDifficulty.DIABOLICAL -> RingCrimson
+                                            GameDifficulty.EXPERT -> WarningAmber
+                                            else -> ChampionshipGold
+                                        },
+                                        selectedLabelColor = if (tier == GameDifficulty.DIABOLICAL) TextPrimary else ArenaObsidian
+                                    ),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("difficulty_chip_${tier.name}")
+                                )
+                            }
+                        }
+                        Text(
+                            text = selectedDifficulty.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                        Text(
+                            text = "TV Bar +${selectedDifficulty.expectedRatingOffset}% • Gate ${(selectedDifficulty.revenueMultiplier * 100).roundToInt()}% • Overhead ${(selectedDifficulty.overheadMultiplier * 100).roundToInt()}% • Injury ${selectedDifficulty.injuryMultiplier}x • Poach ${selectedDifficulty.poachChancePercent}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FaceCyan
+                        )
+
                         val aggrValue = aiAggressiveness.roundToInt()
                         val aggrLabel = when {
                             aggrValue >= 80 -> "Cutthroat ($aggrValue%)"
@@ -277,7 +344,7 @@ fun PromotionPickerScreen(
                             TagPill(aggrLabel, ArenaElevated, FaceCyan)
                         }
                         Text(
-                            text = "Every non-selected promotion is run by the AI each week — higher aggressiveness increases TV wars and free-agent poaching.",
+                            text = "Every non-selected promotion is run by the AI each week — tune rivalry intensity independently or stick with the ${selectedDifficulty.label} default (${selectedDifficulty.defaultAggressiveness}%).",
                             style = MaterialTheme.typography.bodySmall,
                             color = TextSecondary
                         )
@@ -291,15 +358,6 @@ fun PromotionPickerScreen(
                             ),
                             modifier = Modifier.testTag("new_game_aggressiveness_slider")
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Passive" to 25f, "Balanced" to 65f, "Cutthroat" to 90f).forEach { (label, value) ->
-                                FilterChip(
-                                    selected = aggrValue in (value.toInt() - 6)..(value.toInt() + 6),
-                                    onClick = { aiAggressiveness = value },
-                                    label = { Text(label) }
-                                )
-                            }
-                        }
                     }
                 }
                 FlowRow(
@@ -325,7 +383,7 @@ fun PromotionPickerScreen(
             PresetPromotionCard(
                 preset = preset,
                 isBusy = isBusy,
-                onSelect = { onStartPreset(preset.id, aiAggressiveness.roundToInt()) }
+                onSelect = { onStartPreset(preset.id, aiAggressiveness.roundToInt(), selectedDifficulty) }
             )
         }
     }

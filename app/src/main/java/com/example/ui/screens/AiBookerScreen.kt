@@ -19,13 +19,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,9 +45,11 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,9 +65,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.engine.ShowSimulatorEngine
 import com.example.model.AiCardProposal
+import com.example.model.AiProposedSegment
+import com.example.model.Championship
 import com.example.model.ChatMessage
 import com.example.model.PromotionSave
 import com.example.model.SegmentKind
+import com.example.model.Wrestler
 import com.example.ui.AiProposalUiState
 import com.example.ui.components.TagPill
 import com.example.ui.theme.ArenaCard
@@ -77,15 +90,25 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun AiBookerScreen(
     save: PromotionSave,
+    wrestlers: List<Wrestler>,
+    titles: List<Championship>,
     proposalState: AiProposalUiState,
     chatMessages: List<ChatMessage>,
     isChatStreaming: Boolean,
     chatError: String?,
     isBusy: Boolean,
+    onSaveVision: (String) -> Unit,
     onGenerateCard: (String) -> Unit,
+    onReviseProposal: (String) -> Unit,
+    onUpdateProposalMetadata: (String, String) -> Unit = { _, _ -> },
+    onUpdateProposalSegment: (Int, AiProposedSegment) -> Unit,
+    onRemoveProposalSegment: (Int) -> Unit,
+    onAddProposalSegment: (AiProposedSegment) -> Unit,
+    onMoveProposalSegment: (Int, Int) -> Unit,
     onApplyProposal: (AiCardProposal) -> Unit,
     onSendChat: (String) -> Unit,
     onClearChat: () -> Unit,
+    onApplyChatToVision: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedMode by remember { mutableIntStateOf(0) } // 0 = Auto-Book Card, 1 = Creative Chat
@@ -142,9 +165,18 @@ fun AiBookerScreen(
         if (selectedMode == 0) {
             AutoBookCardPane(
                 save = save,
+                wrestlers = wrestlers,
+                titles = titles,
                 proposalState = proposalState,
                 isBusy = isBusy,
+                onSaveVision = onSaveVision,
                 onGenerateCard = onGenerateCard,
+                onReviseProposal = onReviseProposal,
+                onUpdateProposalMetadata = onUpdateProposalMetadata,
+                onUpdateProposalSegment = onUpdateProposalSegment,
+                onRemoveProposalSegment = onRemoveProposalSegment,
+                onAddProposalSegment = onAddProposalSegment,
+                onMoveProposalSegment = onMoveProposalSegment,
                 onApplyProposal = onApplyProposal,
                 modifier = Modifier
                     .widthIn(max = 600.dp)
@@ -159,6 +191,11 @@ fun AiBookerScreen(
                 error = chatError,
                 onSend = onSendChat,
                 onClear = onClearChat,
+                onApplyChatToVision = onApplyChatToVision,
+                onBookFromIdea = { idea ->
+                    selectedMode = 0
+                    onGenerateCard(idea.take(350))
+                },
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxWidth()
@@ -172,13 +209,27 @@ fun AiBookerScreen(
 @Composable
 private fun AutoBookCardPane(
     save: PromotionSave,
+    wrestlers: List<Wrestler>,
+    titles: List<Championship>,
     proposalState: AiProposalUiState,
     isBusy: Boolean,
+    onSaveVision: (String) -> Unit,
     onGenerateCard: (String) -> Unit,
+    onReviseProposal: (String) -> Unit,
+    onUpdateProposalMetadata: (String, String) -> Unit,
+    onUpdateProposalSegment: (Int, AiProposedSegment) -> Unit,
+    onRemoveProposalSegment: (Int) -> Unit,
+    onAddProposalSegment: (AiProposedSegment) -> Unit,
+    onMoveProposalSegment: (Int, Int) -> Unit,
     onApplyProposal: (AiCardProposal) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var visionDraft by remember(save.id, save.bookingVision) { mutableStateOf(save.bookingVision) }
     var direction by remember { mutableStateOf("") }
+    var revisionPrompt by remember { mutableStateOf("") }
+    var editingSegmentIndex by remember { mutableStateOf<Int?>(null) }
+    var showAddSegmentDialog by remember { mutableStateOf(false) }
+    var showEditMetadataDialog by remember { mutableStateOf(false) }
     val presets = listOf(
         "Escalate top feuds for maximum heat",
         "Headline with a Women's Championship angle",
@@ -191,6 +242,67 @@ private fun AutoBookCardPane(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ArenaCard),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, ChampionshipGold.copy(alpha = 0.5f), MaterialTheme.shapes.large)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "OVERALL PROMOTION VISION",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ChampionshipGold
+                    )
+                    Text(
+                        text = "Define your long-term creative identity. Every AI-generated card and creative pitch builds around this vision.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = visionDraft,
+                        onValueChange = { if (it.length <= 800) visionDraft = it },
+                        label = { Text("Long-Term Booking Vision") },
+                        placeholder = { Text("e.g. Build around physical 30-min classics, elevate the Women's division & Trios...") },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth().testTag("booking_vision_input")
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            "Workrate & long-term title chases",
+                            "Push Women's & Trios divisions heavily",
+                            "Hardcore blood feuds & Forbidden Door crossovers"
+                        ).forEach { vPreset ->
+                            AssistChip(
+                                onClick = { visionDraft = vPreset },
+                                label = { Text(vPreset, style = MaterialTheme.typography.bodySmall) }
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onSaveVision(visionDraft) },
+                        enabled = !isBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("save_booking_vision_button")
+                    ) {
+                        Icon(Icons.Filled.Save, contentDescription = null, tint = ChampionshipGold, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Save Overall Vision", color = ChampionshipGold, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
         item {
             Card(
                 colors = CardDefaults.cardColors(containerColor = ArenaCard),
@@ -284,8 +396,66 @@ private fun AutoBookCardPane(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("PROPOSED CARD: ${proposal.showTheme.uppercase()}", style = MaterialTheme.typography.headlineMedium, color = ChampionshipGold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "PROPOSED CARD: ${proposal.showTheme.uppercase()}",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = ChampionshipGold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { showEditMetadataDialog = true },
+                                    modifier = Modifier.size(48.dp).testTag("edit_ai_proposal_metadata_button")
+                                ) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit card theme & summary", tint = ChampionshipGold)
+                                }
+                            }
                             Text(proposal.creativeSummary, style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
+                            OutlinedTextField(
+                                value = revisionPrompt,
+                                onValueChange = { revisionPrompt = it },
+                                label = { Text("Ask AI to tweak this card (Optional)") },
+                                placeholder = { Text("e.g. Swap main event to Women's Blood & Guts...") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("ai_revision_input")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val dir = revisionPrompt.ifBlank { direction }
+                                        revisionPrompt = ""
+                                        onReviseProposal(dir)
+                                    },
+                                    enabled = !isBusy,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("revise_ai_card_button")
+                                ) {
+                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Revise AI", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { showAddSegmentDialog = true },
+                                    enabled = !isBusy && proposal.segments.size < 8,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("add_ai_segment_button")
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Add Slot", maxLines = 1)
+                                }
+                            }
                             Button(
                                 onClick = { onApplyProposal(proposal) },
                                 enabled = !isBusy,
@@ -302,7 +472,7 @@ private fun AutoBookCardPane(
                         }
                     }
                 }
-                items(proposal.segments) { seg ->
+                itemsIndexed(proposal.segments) { idx, seg ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = ArenaCard),
                         shape = MaterialTheme.shapes.medium,
@@ -314,10 +484,45 @@ private fun AutoBookCardPane(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (seg.mainEvent) TagPill("MAIN EVENT", ChampionshipGold.copy(alpha = 0.2f), ChampionshipGold)
-                                TagPill(seg.segmentType, ArenaElevated, FaceCyan)
-                                TagPill("${seg.durationMinutes}m", ArenaElevated, TextMuted)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    if (seg.mainEvent) TagPill("MAIN EVENT", ChampionshipGold.copy(alpha = 0.2f), ChampionshipGold)
+                                    TagPill(seg.segmentType, ArenaElevated, FaceCyan)
+                                    TagPill("${seg.durationMinutes}m", ArenaElevated, TextMuted)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onMoveProposalSegment(idx, -1) },
+                                        enabled = idx > 0,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(Icons.Filled.ArrowUpward, contentDescription = "Move up", tint = if (idx > 0) TextSecondary else TextMuted, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveProposalSegment(idx, 1) },
+                                        enabled = idx < proposal.segments.lastIndex,
+                                        modifier = Modifier.size(40.dp)
+                                    ) {
+                                        Icon(Icons.Filled.ArrowDownward, contentDescription = "Move down", tint = if (idx < proposal.segments.lastIndex) TextSecondary else TextMuted, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { editingSegmentIndex = idx },
+                                        modifier = Modifier.size(40.dp).testTag("edit_ai_seg_$idx")
+                                    ) {
+                                        Icon(Icons.Filled.Edit, contentDescription = "Edit suggestion", tint = ChampionshipGold, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(
+                                        onClick = { onRemoveProposalSegment(idx) },
+                                        enabled = proposal.segments.size > 1,
+                                        modifier = Modifier.size(40.dp).testTag("remove_ai_seg_$idx")
+                                    ) {
+                                        Icon(Icons.Filled.DeleteOutline, contentDescription = "Remove suggestion", tint = RingCrimsonLight, modifier = Modifier.size(18.dp))
+                                    }
+                                }
                             }
                             val formattedParticipants = when {
                                 seg.participantNames.size > 6 -> {
@@ -351,6 +556,80 @@ private fun AutoBookCardPane(
             else -> {}
         }
     }
+
+    val currentProposal = (proposalState as? AiProposalUiState.Success)?.proposal
+    val editIdx = editingSegmentIndex
+    if (currentProposal != null && editIdx != null && editIdx in currentProposal.segments.indices) {
+        AiProposedSegmentEditorDialog(
+            initial = currentProposal.segments[editIdx],
+            activeRoster = wrestlers.filter { it.canCompeteOnShow },
+            titles = titles,
+            onDismiss = { editingSegmentIndex = null },
+            onSave = { updatedSeg ->
+                onUpdateProposalSegment(editIdx, updatedSeg)
+                editingSegmentIndex = null
+            }
+        )
+    }
+
+    if (showAddSegmentDialog) {
+        AiProposedSegmentEditorDialog(
+            initial = null,
+            activeRoster = wrestlers.filter { it.canCompeteOnShow },
+            titles = titles,
+            onDismiss = { showAddSegmentDialog = false },
+            onSave = { newSeg ->
+                onAddProposalSegment(newSeg)
+                showAddSegmentDialog = false
+            }
+        )
+    }
+
+    if (showEditMetadataDialog && currentProposal != null) {
+        var themeDraft by remember(currentProposal.showTheme) { mutableStateOf(currentProposal.showTheme) }
+        var summaryDraft by remember(currentProposal.creativeSummary) { mutableStateOf(currentProposal.creativeSummary) }
+        AlertDialog(
+            onDismissRequest = { showEditMetadataDialog = false },
+            containerColor = ArenaCard,
+            title = { Text("Edit AI Show Theme & Summary", color = ChampionshipGold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = themeDraft,
+                        onValueChange = { themeDraft = it },
+                        label = { Text("Show Theme") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("ai_theme_edit_input")
+                    )
+                    OutlinedTextField(
+                        value = summaryDraft,
+                        onValueChange = { summaryDraft = it },
+                        label = { Text("Creative Summary") },
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth().testTag("ai_summary_edit_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateProposalMetadata(
+                            themeDraft.trim().ifBlank { currentProposal.showTheme },
+                            summaryDraft.trim().ifBlank { currentProposal.creativeSummary }
+                        )
+                        showEditMetadataDialog = false
+                    }
+                ) {
+                    Text("Save Changes")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditMetadataDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -362,6 +641,8 @@ private fun CreativeChatPane(
     error: String?,
     onSend: (String) -> Unit,
     onClear: () -> Unit,
+    onApplyChatToVision: (String) -> Unit,
+    onBookFromIdea: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var input by remember { mutableStateOf("") }
@@ -455,6 +736,22 @@ private fun CreativeChatPane(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextPrimary
                                 )
+                                if (!msg.isUser && !msg.isStreaming && msg.text.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        AssistChip(
+                                            onClick = { onApplyChatToVision(msg.text) },
+                                            label = { Text("Save as Vision", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                        AssistChip(
+                                            onClick = { onBookFromIdea(msg.text) },
+                                            label = { Text("Generate Card from Idea", style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

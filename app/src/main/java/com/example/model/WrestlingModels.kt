@@ -6,6 +6,7 @@ import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
+import kotlin.math.roundToInt
 
 enum class ContractType(val label: String, val summary: String) {
     VERBAL("Verbal", "Pay-per-appearance (paid only when booked)"),
@@ -101,6 +102,127 @@ enum class FinishType(val label: String) {
     }
 }
 
+enum class GameDifficulty(
+    val label: String,
+    val badge: String,
+    val summary: String,
+    val defaultAggressiveness: Int,
+    val expectedRatingOffset: Int,
+    val revenueMultiplier: Double,
+    val overheadMultiplier: Double,
+    val injuryMultiplier: Double,
+    val fatigueMultiplier: Double,
+    val rivalScoreBonus: Double,
+    val rivalRevenueMultiplier: Double,
+    val rivalSalaryBidMultiplier: Double,
+    val contractThresholdBonus: Int,
+    val poachChancePercent: Int,
+    val freeAgentPoachBonus: Int,
+    val releaseMoraleThreshold: Long,
+    val sponsorDipTolerance: Long
+) {
+    BEGINNER(
+        label = "Beginner",
+        badge = "Current AI",
+        summary = "Original forgiving economy, lenient TV expectations, and light rival poaching.",
+        defaultAggressiveness = 65,
+        expectedRatingOffset = 0,
+        revenueMultiplier = 1.0,
+        overheadMultiplier = 1.0,
+        injuryMultiplier = 1.0,
+        fatigueMultiplier = 1.0,
+        rivalScoreBonus = 0.0,
+        rivalRevenueMultiplier = 1.0,
+        rivalSalaryBidMultiplier = 1.0,
+        contractThresholdBonus = 0,
+        poachChancePercent = 40,
+        freeAgentPoachBonus = 0,
+        releaseMoraleThreshold = 38L,
+        sponsorDipTolerance = 0L
+    ),
+    EASY(
+        label = "Easy",
+        badge = "Tier 2",
+        summary = "Slightly higher TV bar (+3%), tighter gate margins, and livelier rival bidding.",
+        defaultAggressiveness = 72,
+        expectedRatingOffset = 3,
+        revenueMultiplier = 0.93,
+        overheadMultiplier = 1.08,
+        injuryMultiplier = 1.08,
+        fatigueMultiplier = 1.06,
+        rivalScoreBonus = 2.0,
+        rivalRevenueMultiplier = 1.08,
+        rivalSalaryBidMultiplier = 1.05,
+        contractThresholdBonus = 3,
+        poachChancePercent = 50,
+        freeAgentPoachBonus = 8,
+        releaseMoraleThreshold = 40L,
+        sponsorDipTolerance = 1L
+    ),
+    INTERMEDIATE(
+        label = "Intermediate",
+        badge = "Tier 3",
+        summary = "Balanced war: +6% TV rating bar, +18% show overhead, tougher renewals & real poaching.",
+        defaultAggressiveness = 80,
+        expectedRatingOffset = 6,
+        revenueMultiplier = 0.85,
+        overheadMultiplier = 1.18,
+        injuryMultiplier = 1.20,
+        fatigueMultiplier = 1.14,
+        rivalScoreBonus = 4.5,
+        rivalRevenueMultiplier = 1.18,
+        rivalSalaryBidMultiplier = 1.12,
+        contractThresholdBonus = 8,
+        poachChancePercent = 62,
+        freeAgentPoachBonus = 18,
+        releaseMoraleThreshold = 42L,
+        sponsorDipTolerance = 2L
+    ),
+    EXPERT(
+        label = "Expert",
+        badge = "Tier 4",
+        summary = "High-pressure booking: +10% rating bar, +32% overhead, aggressive rival raids & richer bids.",
+        defaultAggressiveness = 88,
+        expectedRatingOffset = 10,
+        revenueMultiplier = 0.76,
+        overheadMultiplier = 1.32,
+        injuryMultiplier = 1.35,
+        fatigueMultiplier = 1.25,
+        rivalScoreBonus = 7.0,
+        rivalRevenueMultiplier = 1.32,
+        rivalSalaryBidMultiplier = 1.20,
+        contractThresholdBonus = 14,
+        poachChancePercent = 75,
+        freeAgentPoachBonus = 32,
+        releaseMoraleThreshold = 45L,
+        sponsorDipTolerance = 4L
+    ),
+    DIABOLICAL(
+        label = "Diabolical",
+        badge = "Tier 5",
+        summary = "Cutthroat warzone: +14% rating bar, +48% overhead, ruthless AI poaching, strict sponsors & heavy wear.",
+        defaultAggressiveness = 96,
+        expectedRatingOffset = 14,
+        revenueMultiplier = 0.66,
+        overheadMultiplier = 1.48,
+        injuryMultiplier = 1.55,
+        fatigueMultiplier = 1.38,
+        rivalScoreBonus = 10.0,
+        rivalRevenueMultiplier = 1.50,
+        rivalSalaryBidMultiplier = 1.30,
+        contractThresholdBonus = 20,
+        poachChancePercent = 88,
+        freeAgentPoachBonus = 48,
+        releaseMoraleThreshold = 48L,
+        sponsorDipTolerance = 5L
+    );
+
+    companion object {
+        fun fromRaw(raw: String): GameDifficulty =
+            entries.firstOrNull { it.name == raw } ?: BEGINNER
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class PromotionSave(
@@ -127,10 +249,13 @@ data class PromotionSave(
     val selectedArenaCapacity: Long = 15_000L,
     val selectedArenaTier: String = ArenaTier.ARENA.name,
     val mediaBuzz: Long = 0L,
+    val bookingVision: String = "",
+    val difficulty: String = GameDifficulty.BEGINNER.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val styleEnum: PromotionStyle get() = PromotionStyle.fromRaw(style)
+    val difficultyEnum: GameDifficulty get() = GameDifficulty.fromRaw(difficulty)
     val supportsWrittenContracts: Boolean get() = shortName == "WWE" || shortName == "AEW" || shortName == "NXT"
     val usesPleTerminology: Boolean get() = shortName.equals("WWE", ignoreCase = true) || shortName.equals("NXT", ignoreCase = true)
     val majorEventLabel: String get() = if (usesPleTerminology) "PREMIUM LIVE EVENT" else "PAY-PER-VIEW"
@@ -138,6 +263,9 @@ data class PromotionSave(
     val effectiveTicketPrice: Long get() = if (nextShowTicketPrice > 0L) nextShowTicketPrice else baseTicketPrice
     val defaultVenueTierEnum: ArenaTier get() = ArenaTier.fromRaw(defaultVenueTier)
     val selectedArenaTierEnum: ArenaTier get() = ArenaTier.fromRaw(selectedArenaTier)
+    val exposureLevel: Long
+        get() = ((tvRating * 22.0) + (prestige * 0.35) + (mediaBuzz.coerceAtLeast(0L) * 0.25))
+            .roundToInt().toLong().coerceIn(10L, 100L)
 
     fun toCreateMap(): Map<String, Any> = mapOf(
         "userId" to userId,
@@ -162,6 +290,8 @@ data class PromotionSave(
         "selectedArenaCapacity" to selectedArenaCapacity,
         "selectedArenaTier" to selectedArenaTier,
         "mediaBuzz" to mediaBuzz,
+        "bookingVision" to bookingVision.take(800),
+        "difficulty" to difficultyEnum.name,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -204,6 +334,11 @@ data class Wrestler(
     val weeklyMerchSales: Long = 0L,
     val totalMerchSales: Long = 0L,
     val contractExpiryWeek: Long = 0L, // 0 for Verbal; target week number for Written contracts
+    val injuryName: String = "",
+    val injuryWeeksRemaining: Long = 0L,
+    val partnerPromotion: String = "", // e.g. NJPW, CMLL, STARDOM for AEW Forbidden Door talent
+    val partnershipDealType: String = "NONE", // NONE, PER_APPEARANCE, DUAL_CONTRACT
+    val releaseRequested: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -214,9 +349,23 @@ data class Wrestler(
     val attitudeEnum: WrestlerAttitude get() = WrestlerAttitude.fromRaw(attitude)
     val isActiveRoster: Boolean get() = promotionStatus == "ACTIVE"
     val isNxtTalent: Boolean get() = isActiveRoster && brandStatus == "NXT"
-    val canCompeteOnShow: Boolean get() = isActiveRoster && brandStatus != "NXT"
+    val isInjured: Boolean get() = injuryWeeksRemaining > 0L
+    val isPartnerTalent: Boolean get() = partnerPromotion.isNotBlank() && partnershipDealType != "NONE"
+    val isPerAppearancePartner: Boolean get() = partnershipDealType == "PER_APPEARANCE"
+    val isDualContractPartner: Boolean get() = partnershipDealType == "DUAL_CONTRACT"
+    val canCompeteOnShow: Boolean get() = isActiveRoster && brandStatus != "NXT" && !isInjured
     val isWrittenContract: Boolean get() = contractTypeEnum == ContractType.WRITTEN
     val overallPower: Int get() = ((brawl + speed + technical + charisma + overness) / 5L).toInt()
+
+    fun effectiveWeeklyPay(bookedOnShow: Boolean): Long = when {
+        !isActiveRoster -> 0L
+        isPerAppearancePartner -> if (bookedOnShow) ((salary * 115L) / 100L).coerceAtLeast(5_000L) else 0L
+        isDualContractPartner -> ((salary * 60L) / 100L).coerceAtLeast(4_000L)
+        isInjured -> salary
+        isWrittenContract -> salary
+        bookedOnShow -> salary
+        else -> 0L
+    }
 
     fun weeksUntilExpiry(currentWeek: Long): Long =
         if (isActiveRoster && isWrittenContract && contractExpiryWeek > 0L) {
@@ -237,6 +386,7 @@ data class Wrestler(
 
     val fatigueAlertLabel: String
         get() = when {
+            isInjured -> "Out ${injuryWeeksRemaining}w"
             fatigue >= 75L -> "Burned Out"
             fatigue >= 50L -> "Heavy Wear"
             fatigue >= 30L -> "Active"
@@ -277,6 +427,11 @@ data class Wrestler(
         "weeklyMerchSales" to weeklyMerchSales,
         "totalMerchSales" to totalMerchSales,
         "contractExpiryWeek" to contractExpiryWeek,
+        "injuryName" to injuryName.take(80),
+        "injuryWeeksRemaining" to injuryWeeksRemaining.coerceIn(0L, 104L),
+        "partnerPromotion" to partnerPromotion.take(20),
+        "partnershipDealType" to partnershipDealType,
+        "releaseRequested" to releaseRequested,
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     )
@@ -456,7 +611,8 @@ data class ShowSimulationReport(
     val arenaUsed: String = "",
     val sponsorRevenue: Long = 0L,
     val topMerchSellers: List<WrestlerMerchEntry> = emptyList(),
-    val rivalHeadlines: List<String> = emptyList()
+    val rivalHeadlines: List<String> = emptyList(),
+    val injuryReports: List<String> = emptyList()
 )
 
 data class AiProposedSegment(

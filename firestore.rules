@@ -50,8 +50,10 @@ service cloud.firestore {
              (!('selectedArenaName' in data) || (data.selectedArenaName is string && data.selectedArenaName.size() <= 100)) &&
              (!('selectedArenaCity' in data) || (data.selectedArenaCity is string && data.selectedArenaCity.size() <= 100)) &&
              (!('selectedArenaCapacity' in data) || (data.selectedArenaCapacity is int && data.selectedArenaCapacity >= 100 && data.selectedArenaCapacity <= 120000)) &&
-             (!('selectedArenaTier' in data) || data.selectedArenaTier in ['CLUB', 'THEATER', 'ARENA', 'STADIUM']) &&
-             (!('mediaBuzz' in data) || (data.mediaBuzz is int && data.mediaBuzz >= -50 && data.mediaBuzz <= 100));
+              (!('selectedArenaTier' in data) || data.selectedArenaTier in ['CLUB', 'THEATER', 'ARENA', 'STADIUM']) &&
+              (!('mediaBuzz' in data) || (data.mediaBuzz is int && data.mediaBuzz >= -50 && data.mediaBuzz <= 100)) &&
+              (!('bookingVision' in data) || (data.bookingVision is string && data.bookingVision.size() <= 800)) &&
+              (!('difficulty' in data) || data.difficulty in ['BEGINNER', 'EASY', 'INTERMEDIATE', 'EXPERT', 'DIABOLICAL']);
     }
 
     function isValidWrestler(data) {
@@ -87,7 +89,12 @@ service cloud.firestore {
              (!('moneyPriority' in data) || (data.moneyPriority is int && data.moneyPriority >= 0 && data.moneyPriority <= 100)) &&
              (!('cardPositionPriority' in data) || (data.cardPositionPriority is int && data.cardPositionPriority >= 0 && data.cardPositionPriority <= 100)) &&
              (!('friendshipPriority' in data) || (data.friendshipPriority is int && data.friendshipPriority >= 0 && data.friendshipPriority <= 100)) &&
-             (!('loyaltyPriority' in data) || (data.loyaltyPriority is int && data.loyaltyPriority >= 0 && data.loyaltyPriority <= 100));
+             (!('loyaltyPriority' in data) || (data.loyaltyPriority is int && data.loyaltyPriority >= 0 && data.loyaltyPriority <= 100)) &&
+             (!('injuryName' in data) || (data.injuryName is string && data.injuryName.size() <= 80)) &&
+             (!('injuryWeeksRemaining' in data) || (data.injuryWeeksRemaining is int && data.injuryWeeksRemaining >= 0 && data.injuryWeeksRemaining <= 104)) &&
+             (!('partnerPromotion' in data) || (data.partnerPromotion is string && data.partnerPromotion.size() <= 20)) &&
+             (!('partnershipDealType' in data) || data.partnershipDealType in ['NONE', 'PER_APPEARANCE', 'DUAL_CONTRACT']) &&
+             (!('releaseRequested' in data) || data.releaseRequested is bool);
     }
 
     function isValidChampionship(data) {
@@ -158,7 +165,7 @@ service cloud.firestore {
                        isValidId(saveId) &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll(['userId', 'promotionName', 'shortName', 'style', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'promotionName', 'shortName', 'style', 'tagline', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'baseTicketPrice', 'nextShowTicketPrice', 'defaultVenueTier', 'selectedArenaId', 'selectedArenaName', 'selectedArenaCity', 'selectedArenaCapacity', 'selectedArenaTier', 'mediaBuzz', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'promotionName', 'shortName', 'style', 'tagline', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'baseTicketPrice', 'nextShowTicketPrice', 'defaultVenueTier', 'selectedArenaId', 'selectedArenaName', 'selectedArenaCity', 'selectedArenaCapacity', 'selectedArenaTier', 'mediaBuzz', 'bookingVision', 'difficulty', 'createdAt', 'updatedAt']) &&
                        incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                        isValidPromotionSave(incoming());
@@ -169,7 +176,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['promotionName', 'shortName', 'style', 'tagline', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'baseTicketPrice', 'nextShowTicketPrice', 'defaultVenueTier', 'selectedArenaId', 'selectedArenaName', 'selectedArenaCity', 'selectedArenaCapacity', 'selectedArenaTier', 'mediaBuzz', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['promotionName', 'shortName', 'style', 'tagline', 'week', 'cash', 'prestige', 'tvRating', 'tvNetwork', 'nextShowName', 'pleWeek', 'lastShowRating', 'baseTicketPrice', 'nextShowTicketPrice', 'defaultVenueTier', 'selectedArenaId', 'selectedArenaName', 'selectedArenaCity', 'selectedArenaCapacity', 'selectedArenaTier', 'mediaBuzz', 'bookingVision', 'difficulty', 'updatedAt']);
 
       match /wrestlers/{wrestlerId} {
         allow list: if isOwner(userId);
@@ -180,7 +187,7 @@ service cloud.firestore {
                          isValidId(saveId) &&
                          isValidId(wrestlerId) &&
                          incoming().keys().hasAll(['name', 'promotionStatus', 'disposition', 'push', 'division', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'salary', 'wins', 'losses', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['name', 'nickname', 'promotionStatus', 'contractType', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'attitude', 'moneyPriority', 'cardPositionPriority', 'friendshipPriority', 'loyaltyPriority', 'salary', 'wins', 'losses', 'tagPartnerId', 'tagPartnerName', 'brandStatus', 'weeklyMerchSales', 'totalMerchSales', 'contractExpiryWeek', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['name', 'nickname', 'promotionStatus', 'contractType', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'attitude', 'moneyPriority', 'cardPositionPriority', 'friendshipPriority', 'loyaltyPriority', 'salary', 'wins', 'losses', 'tagPartnerId', 'tagPartnerName', 'brandStatus', 'weeklyMerchSales', 'totalMerchSales', 'contractExpiryWeek', 'injuryName', 'injuryWeeksRemaining', 'partnerPromotion', 'partnershipDealType', 'releaseRequested', 'createdAt', 'updatedAt']) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          isValidWrestler(incoming());
@@ -191,7 +198,7 @@ service cloud.firestore {
                          isValidWrestler(incoming()) &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'promotionStatus', 'contractType', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'attitude', 'moneyPriority', 'cardPositionPriority', 'friendshipPriority', 'loyaltyPriority', 'salary', 'wins', 'losses', 'tagPartnerId', 'tagPartnerName', 'brandStatus', 'weeklyMerchSales', 'totalMerchSales', 'contractExpiryWeek', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nickname', 'promotionStatus', 'contractType', 'disposition', 'push', 'division', 'gimmick', 'finisher', 'brawl', 'speed', 'technical', 'charisma', 'overness', 'stamina', 'morale', 'temperament', 'fatigue', 'tagChemistry', 'attitude', 'moneyPriority', 'cardPositionPriority', 'friendshipPriority', 'loyaltyPriority', 'salary', 'wins', 'losses', 'tagPartnerId', 'tagPartnerName', 'brandStatus', 'weeklyMerchSales', 'totalMerchSales', 'contractExpiryWeek', 'injuryName', 'injuryWeeksRemaining', 'partnerPromotion', 'partnershipDealType', 'releaseRequested', 'updatedAt']);
       }
 
       match /titles/{titleId} {
@@ -289,7 +296,7 @@ service cloud.firestore {
                          isValidId(saveId) &&
                          isValidId(rivalId) &&
                          incoming().keys().hasAll(['presetId', 'name', 'shortName', 'prestige', 'tvRating', 'cash', 'aggressiveness', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['presetId', 'name', 'shortName', 'circuit', 'style', 'prestige', 'tvRating', 'cash', 'aggressiveness', 'lastShowName', 'lastShowRating', 'topChampion', 'recentHeadline', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['presetId', 'name', 'shortName', 'circuit', 'style', 'prestige', 'tvRating', 'cash', 'aggressiveness', 'lastShowName', 'lastShowRating', 'topChampion', 'recentHeadline', 'weeklyRevenue', 'weeklyExpenses', 'lastNetProfit', 'consecutiveLossWeeks', 'financialStatus', 'buyoutTargetPromotion', 'buyoutAskingPrice', 'ownedByPromotion', 'partneredWithAew', 'createdAt', 'updatedAt']) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().name is string && incoming().name.size() >= 1 && incoming().name.size() <= 80 &&
@@ -297,7 +304,16 @@ service cloud.firestore {
                          incoming().prestige is int && incoming().prestige >= 0 && incoming().prestige <= 100 &&
                          incoming().tvRating is number && incoming().tvRating >= 0 && incoming().tvRating <= 20 &&
                          incoming().cash is int &&
-                         incoming().aggressiveness is int && incoming().aggressiveness >= 0 && incoming().aggressiveness <= 100;
+                         incoming().aggressiveness is int && incoming().aggressiveness >= 0 && incoming().aggressiveness <= 100 &&
+                         (!('weeklyRevenue' in incoming()) || (incoming().weeklyRevenue is int && incoming().weeklyRevenue >= 0)) &&
+                         (!('weeklyExpenses' in incoming()) || (incoming().weeklyExpenses is int && incoming().weeklyExpenses >= 0)) &&
+                         (!('lastNetProfit' in incoming()) || incoming().lastNetProfit is int) &&
+                         (!('consecutiveLossWeeks' in incoming()) || (incoming().consecutiveLossWeeks is int && incoming().consecutiveLossWeeks >= 0 && incoming().consecutiveLossWeeks <= 500)) &&
+                         (!('financialStatus' in incoming()) || incoming().financialStatus in ['HEALTHY', 'STRUGGLING', 'FOR_SALE', 'ACQUIRED', 'BANKRUPT']) &&
+                         (!('buyoutTargetPromotion' in incoming()) || (incoming().buyoutTargetPromotion is string && incoming().buyoutTargetPromotion.size() <= 16)) &&
+                         (!('buyoutAskingPrice' in incoming()) || (incoming().buyoutAskingPrice is int && incoming().buyoutAskingPrice >= 0)) &&
+                         (!('ownedByPromotion' in incoming()) || (incoming().ownedByPromotion is string && incoming().ownedByPromotion.size() <= 16)) &&
+                         (!('partneredWithAew' in incoming()) || incoming().partneredWithAew is bool);
 
         allow update: if isOwner(userId) &&
                          isValidId(saveId) &&
@@ -306,8 +322,18 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().prestige is int && incoming().prestige >= 0 && incoming().prestige <= 100 &&
                          incoming().tvRating is number && incoming().tvRating >= 0 && incoming().tvRating <= 20 &&
+                         incoming().cash is int &&
                          incoming().aggressiveness is int && incoming().aggressiveness >= 0 && incoming().aggressiveness <= 100 &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['prestige', 'tvRating', 'cash', 'aggressiveness', 'lastShowName', 'lastShowRating', 'topChampion', 'recentHeadline', 'updatedAt']);
+                         (!('weeklyRevenue' in incoming()) || (incoming().weeklyRevenue is int && incoming().weeklyRevenue >= 0)) &&
+                         (!('weeklyExpenses' in incoming()) || (incoming().weeklyExpenses is int && incoming().weeklyExpenses >= 0)) &&
+                         (!('lastNetProfit' in incoming()) || incoming().lastNetProfit is int) &&
+                         (!('consecutiveLossWeeks' in incoming()) || (incoming().consecutiveLossWeeks is int && incoming().consecutiveLossWeeks >= 0 && incoming().consecutiveLossWeeks <= 500)) &&
+                         (!('financialStatus' in incoming()) || incoming().financialStatus in ['HEALTHY', 'STRUGGLING', 'FOR_SALE', 'ACQUIRED', 'BANKRUPT']) &&
+                         (!('buyoutTargetPromotion' in incoming()) || (incoming().buyoutTargetPromotion is string && incoming().buyoutTargetPromotion.size() <= 16)) &&
+                         (!('buyoutAskingPrice' in incoming()) || (incoming().buyoutAskingPrice is int && incoming().buyoutAskingPrice >= 0)) &&
+                         (!('ownedByPromotion' in incoming()) || (incoming().ownedByPromotion is string && incoming().ownedByPromotion.size() <= 16)) &&
+                         (!('partneredWithAew' in incoming()) || incoming().partneredWithAew is bool) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['prestige', 'tvRating', 'cash', 'aggressiveness', 'lastShowName', 'lastShowRating', 'topChampion', 'recentHeadline', 'weeklyRevenue', 'weeklyExpenses', 'lastNetProfit', 'consecutiveLossWeeks', 'financialStatus', 'buyoutTargetPromotion', 'buyoutAskingPrice', 'ownedByPromotion', 'partneredWithAew', 'updatedAt']);
       }
 
       match /sponsors/{sponsorId} {
@@ -319,17 +345,22 @@ service cloud.firestore {
                          isValidId(saveId) &&
                          isValidId(sponsorId) &&
                          incoming().keys().hasAll(['brandName', 'category', 'advertiserPrestige', 'minPromotionPrestige', 'weeklyPayout', 'signingBonus', 'merchBoostPercent', 'weeksRemaining', 'status', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['brandName', 'category', 'advertiserPrestige', 'minPromotionPrestige', 'weeklyPayout', 'signingBonus', 'merchBoostPercent', 'weeksRemaining', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['brandName', 'category', 'advertiserPrestige', 'minPromotionPrestige', 'minExposureLevel', 'weeklyPayout', 'signingBonus', 'merchBoostPercent', 'weeksRemaining', 'status', 'signedAtPrestige', 'signedAtExposure', 'renewalStatus', 'lastEvaluatedWeek', 'createdAt', 'updatedAt']) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().brandName is string && incoming().brandName.size() >= 1 && incoming().brandName.size() <= 80 &&
                          incoming().advertiserPrestige is int && incoming().advertiserPrestige >= 0 && incoming().advertiserPrestige <= 100 &&
                          incoming().minPromotionPrestige is int && incoming().minPromotionPrestige >= 0 && incoming().minPromotionPrestige <= 100 &&
+                         (!('minExposureLevel' in incoming()) || (incoming().minExposureLevel is int && incoming().minExposureLevel >= 0 && incoming().minExposureLevel <= 100)) &&
                          incoming().weeklyPayout is int && incoming().weeklyPayout >= 0 &&
                          incoming().signingBonus is int && incoming().signingBonus >= 0 &&
                          incoming().merchBoostPercent is int && incoming().merchBoostPercent >= 0 && incoming().merchBoostPercent <= 100 &&
                          incoming().weeksRemaining is int && incoming().weeksRemaining >= 0 && incoming().weeksRemaining <= 52 &&
-                         incoming().status in ['AVAILABLE', 'ACTIVE', 'EXPIRED'];
+                         incoming().status in ['AVAILABLE', 'ACTIVE', 'EXPIRED'] &&
+                         (!('signedAtPrestige' in incoming()) || (incoming().signedAtPrestige is int && incoming().signedAtPrestige >= 0 && incoming().signedAtPrestige <= 100)) &&
+                         (!('signedAtExposure' in incoming()) || (incoming().signedAtExposure is int && incoming().signedAtExposure >= 0 && incoming().signedAtExposure <= 100)) &&
+                         (!('renewalStatus' in incoming()) || incoming().renewalStatus in ['NONE', 'RENEWED', 'REFUSED']) &&
+                         (!('lastEvaluatedWeek' in incoming()) || (incoming().lastEvaluatedWeek is int && incoming().lastEvaluatedWeek >= 0));
 
         allow update: if isOwner(userId) &&
                          isValidId(saveId) &&
@@ -338,7 +369,13 @@ service cloud.firestore {
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().weeksRemaining is int && incoming().weeksRemaining >= 0 && incoming().weeksRemaining <= 52 &&
                          incoming().status in ['AVAILABLE', 'ACTIVE', 'EXPIRED'] &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['weeksRemaining', 'status', 'updatedAt']);
+                         (!('weeklyPayout' in incoming()) || (incoming().weeklyPayout is int && incoming().weeklyPayout >= 0)) &&
+                         (!('signingBonus' in incoming()) || (incoming().signingBonus is int && incoming().signingBonus >= 0)) &&
+                         (!('signedAtPrestige' in incoming()) || (incoming().signedAtPrestige is int && incoming().signedAtPrestige >= 0 && incoming().signedAtPrestige <= 100)) &&
+                         (!('signedAtExposure' in incoming()) || (incoming().signedAtExposure is int && incoming().signedAtExposure >= 0 && incoming().signedAtExposure <= 100)) &&
+                         (!('renewalStatus' in incoming()) || incoming().renewalStatus in ['NONE', 'RENEWED', 'REFUSED']) &&
+                         (!('lastEvaluatedWeek' in incoming()) || (incoming().lastEvaluatedWeek is int && incoming().lastEvaluatedWeek >= 0)) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['weeksRemaining', 'weeklyPayout', 'signingBonus', 'status', 'signedAtPrestige', 'signedAtExposure', 'renewalStatus', 'lastEvaluatedWeek', 'updatedAt']);
       }
 
       match /arena_bookings/{bookingId} {
@@ -401,10 +438,11 @@ service cloud.firestore {
                          isValidId(saveId) &&
                          isValidId(tournamentId) &&
                          incoming().keys().hasAll(['year', 'status', 'startWeek', 'blueEntrantIds', 'blueEntrantNames', 'goldEntrantIds', 'goldEntrantNames', 'createdAt', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['year', 'status', 'startWeek', 'blueEntrantIds', 'blueEntrantNames', 'goldEntrantIds', 'goldEntrantNames', 'championId', 'championName', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['year', 'division', 'status', 'startWeek', 'blueEntrantIds', 'blueEntrantNames', 'goldEntrantIds', 'goldEntrantNames', 'championId', 'championName', 'createdAt', 'updatedAt']) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().year is int && incoming().year >= 1 && incoming().year <= 500 &&
+                         (!('division' in incoming()) || incoming().division in ['MENS', 'WOMENS']) &&
                          incoming().status in ['PLANNED', 'IN_PROGRESS', 'COMPLETE'] &&
                          incoming().startWeek is int && incoming().startWeek >= 1 &&
                          incoming().blueEntrantIds is list && incoming().blueEntrantIds.size() <= 6 &&
@@ -488,7 +526,7 @@ service cloud.firestore {
                          (!('loyaltyPriority' in incoming()) || (incoming().loyaltyPriority is int && incoming().loyaltyPriority >= 0 && incoming().loyaltyPriority <= 100)) &&
                          incoming().salary is int && incoming().salary >= 0 && incoming().salary <= 10000000 &&
                          incoming().expiryWeek is int && incoming().expiryWeek >= 1 &&
-                         incoming().status in ['AVAILABLE', 'PRE_SIGNED', 'JOINED_PLAYER', 'RENEWED_BY_RIVAL'] &&
+                         incoming().status in ['AVAILABLE', 'NON_COMPETE', 'CLEARED_FREE_AGENT', 'PRE_SIGNED', 'JOINED_PLAYER', 'RENEWED_BY_RIVAL'] &&
                          incoming().offeredContractType in ['VERBAL', 'WRITTEN'] &&
                          incoming().offeredTermWeeks is int && incoming().offeredTermWeeks >= 0 && incoming().offeredTermWeeks <= 240;
 
@@ -498,7 +536,7 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
                          incoming().expiryWeek is int && incoming().expiryWeek >= 1 &&
-                         incoming().status in ['AVAILABLE', 'PRE_SIGNED', 'JOINED_PLAYER', 'RENEWED_BY_RIVAL'] &&
+                         incoming().status in ['AVAILABLE', 'NON_COMPETE', 'CLEARED_FREE_AGENT', 'PRE_SIGNED', 'JOINED_PLAYER', 'RENEWED_BY_RIVAL'] &&
                          incoming().offeredContractType in ['VERBAL', 'WRITTEN'] &&
                          incoming().offeredTermWeeks is int && incoming().offeredTermWeeks >= 0 && incoming().offeredTermWeeks <= 240 &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['expiryWeek', 'status', 'offeredContractType', 'offeredTermWeeks', 'updatedAt']);

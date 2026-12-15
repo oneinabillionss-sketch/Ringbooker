@@ -10,6 +10,7 @@ import com.example.model.ContractType
 import com.example.model.DivisionType
 import com.example.model.ExpiringContractTarget
 import com.example.model.FinishType
+import com.example.model.GameDifficulty
 import com.example.model.PromotionSave
 import com.example.model.PushLevel
 import com.example.model.RivalPromotion
@@ -348,7 +349,9 @@ class TournamentAndContractsTest {
         entrants.drop(1).forEach { eliminated ->
             val updated = byId[eliminated.id]!!
             assertEquals("Eliminated Battle Royale entrants should not get pinfall losses", eliminated.losses, updated.losses)
-            assertTrue("Eliminated entrants should not lose morale", updated.morale >= eliminated.morale)
+            if (!updated.isInjured) {
+                assertTrue("Uninjured eliminated entrants should not lose morale", updated.morale >= eliminated.morale)
+            }
         }
         assertTrue(outcome.report.segmentResults.first().title.startsWith("${entrants.size}-Star Royal Rumble"))
     }
@@ -518,5 +521,295 @@ class TournamentAndContractsTest {
         assertTrue("Mercenary should re-sign when paid above rival market", mercBigPay.accepted)
         assertTrue("Loyalist with tag partner & high loyalty should re-sign on modest offer", loyalSamePay.accepted)
     }
+
+    @Test
+    fun `Women's Continental Classic runs any week with a strict 52-week cooldown and supports Women's stipulations`() {
+        val bundle = ModernRosters.buildSeededCareer("aew", "u1", aiAggressiveness = 65)
+        val (wBlue, wGold) = ContinentalClassicEngine.pickDefaultEntrants(bundle.wrestlers, division = "WOMENS")
+        assertEquals(6, wBlue.size)
+        assertEquals(6, wGold.size)
+        assertTrue((wBlue + wGold).all { it.divisionEnum == DivisionType.WOMENS })
+
+        assertTrue(ContinentalClassicEngine.canStartWomensTournament(emptyList(), currentWeek = 12L))
+        val (womensTour, womensMatches) = ContinentalClassicEngine.createTournamentAndSchedule(
+            year = 1L,
+            blueEntrants = wBlue,
+            goldEntrants = wGold,
+            currentWeek = 12L,
+            division = "WOMENS"
+        )
+        assertTrue(womensTour.isWomensDivision)
+        assertEquals("IN_PROGRESS", womensTour.status)
+        assertEquals(12L, womensTour.startWeek)
+        assertEquals(30, womensMatches.size)
+
+        val completedTour = womensTour.copy(status = "COMPLETE")
+        assertFalse(ContinentalClassicEngine.canStartWomensTournament(listOf(completedTour), currentWeek = 40L))
+        assertEquals(24L, ContinentalClassicEngine.womensCooldownRemainingWeeks(listOf(completedTour), currentWeek = 40L))
+        assertTrue(ContinentalClassicEngine.canStartWomensTournament(listOf(completedTour), currentWeek = 64L))
+
+        val finalMatch = ContinentalClassicEngine.buildCardSegmentForC2Match(
+            match = womensMatches.first().copy(stage = "FINAL"),
+            orderIndex = 0L,
+            titles = bundle.titles,
+            isMainEvent = true
+        )
+        val womensTitle = bundle.titles.first { it.tier == "WOMENS" }
+        assertEquals(womensTitle.id, finalMatch.titleId)
+
+        // Verify Women's Blood & Guts simulation
+        val sixWomen = wBlue
+        val womensBloodAndGuts = CardSegment(
+            id = "w_bg",
+            orderIndex = 0L,
+            kind = SegmentKind.MATCH.name,
+            segmentType = "Blood & Guts",
+            participantIds = sixWomen.map { it.id },
+            participantNames = sixWomen.map { it.name },
+            winnerId = sixWomen.first().id,
+            winnerName = sixWomen.first().name,
+            finishType = FinishType.SUBMISSION.name,
+            durationMinutes = 26L,
+            mainEvent = true
+        )
+        val outcome = ShowSimulatorEngine.simulateShow(
+            save = bundle.save,
+            segments = listOf(womensBloodAndGuts),
+            wrestlers = bundle.wrestlers,
+            titles = bundle.titles,
+            feuds = bundle.feuds
+        )
+        assertEquals(1, outcome.report.segmentResults.size)
+        assertTrue(outcome.report.overallRating in 1..100)
+    }
+
+    @Test
+    fun `violent match types carry higher injury risk and injured stars freeze Written contract expiry while still getting paid`() {
+        val sampleStar = Wrestler(
+            id = "w_inj",
+            name = "Darby Allin",
+            promotionStatus = "ACTIVE",
+            contractType = ContractType.WRITTEN.name,
+            contractExpiryWeek = 10L,
+            salary = 24_000L,
+            stamina = 70L,
+            fatigue = 60L,
+            injuryName = "Rib Contusion",
+            injuryWeeksRemaining = 3L
+        )
+        assertTrue(sampleStar.isInjured)
+        assertFalse(sampleStar.canCompeteOnShow)
+        assertEquals(24_000L, sampleStar.effectiveWeeklyPay(bookedOnShow = false))
+
+        // Higher violence match probabilities > standard singles match
+        val singlesProb = ShowSimulatorEngine.matchInjuryProbability("Singles Match", sampleStar.copy(injuryWeeksRemaining = 0L))
+        val bloodAndGutsProb = ShowSimulatorEngine.matchInjuryProbability("Blood & Guts", sampleStar.copy(injuryWeeksRemaining = 0L))
+        assertTrue("Blood & Guts must carry higher injury probability than Singles", bloodAndGutsProb > singlesProb * 4.0)
+
+        // Simulating a week decrements injuryWeeksRemaining, freezes Written contractExpiryWeek (+1), and prevents expiration
+        val save = PromotionSave(shortName = "AEW", week = 10L, cash = 2_000_000L, prestige = 85L, tvRating = 2.0)
+        val healthyA = Wrestler(id = "h1", name = "Healthy A", promotionStatus = "ACTIVE", contractType = ContractType.WRITTEN.name, overness = 85L, salary = 20_000L)
+        val healthyB = Wrestler(id = "h2", name = "Healthy B", promotionStatus = "ACTIVE", contractType = ContractType.WRITTEN.name, overness = 84L, salary = 20_000L)
+        val seg = CardSegment(
+            id = "s1",
+            orderIndex = 0L,
+            kind = SegmentKind.MATCH.name,
+            segmentType = "Singles Match",
+            participantIds = listOf(healthyA.id, healthyB.id),
+            participantNames = listOf(healthyA.name, healthyB.name),
+            winnerId = healthyA.id,
+            winnerName = healthyA.name,
+            durationMinutes = 14L,
+            mainEvent = true
+        )
+        val outcome = ShowSimulatorEngine.simulateShow(
+            save = save,
+            segments = listOf(seg),
+            wrestlers = listOf(healthyA, healthyB, sampleStar),
+            titles = emptyList(),
+            feuds = emptyList()
+        )
+        val updatedInjured = outcome.updatedWrestlers.first { it.id == sampleStar.id }
+        assertEquals(2L, updatedInjured.injuryWeeksRemaining)
+        assertEquals(11L, updatedInjured.contractExpiryWeek)
+        assertEquals("ACTIVE", updatedInjured.promotionStatus)
+        assertEquals(64_000L + 120_000L, outcome.report.payrollCost)
+    }
+
+    @Test
+    fun `unhappy roster talent can request release and 90-day non-compete requires Written deal in principle`() {
+        val save = PromotionSave(shortName = "AEW", week = 5L, cash = 5_000_000L, prestige = 86L, tvRating = 2.2)
+        val unhappyStar = Wrestler(
+            id = "w_unhappy",
+            name = "Restless Star",
+            promotionStatus = "ACTIVE",
+            contractType = ContractType.WRITTEN.name,
+            contractExpiryWeek = 40L,
+            overness = 82L,
+            morale = 30L,
+            salary = 25_000L,
+            temperament = 45L,
+            fatigue = 78L
+        )
+        val bookedA = Wrestler(id = "b1", name = "Booked A", promotionStatus = "ACTIVE", overness = 86L, salary = 20_000L)
+        val bookedB = Wrestler(id = "b2", name = "Booked B", promotionStatus = "ACTIVE", overness = 85L, salary = 20_000L)
+        val seg = CardSegment(
+            id = "seg_main",
+            orderIndex = 0L,
+            kind = SegmentKind.MATCH.name,
+            segmentType = "Singles Match",
+            participantIds = listOf(bookedA.id, bookedB.id),
+            participantNames = listOf(bookedA.name, bookedB.name),
+            winnerId = bookedA.id,
+            winnerName = bookedA.name,
+            durationMinutes = 16L,
+            mainEvent = true
+        )
+
+        val simOutcome = ShowSimulatorEngine.simulateShow(
+            save = save,
+            segments = listOf(seg),
+            wrestlers = listOf(bookedA, bookedB, unhappyStar),
+            titles = emptyList(),
+            feuds = emptyList()
+        )
+        val postUnhappy = simOutcome.updatedWrestlers.first { it.id == unhappyStar.id }
+        assertTrue("Low morale unbooked star should set releaseRequested", postUnhappy.releaseRequested)
+
+        // 90-day non-compete target must require a Written deal in principle and cannot debut early
+        val ncTarget = ExpiringContractTarget(
+            id = "nc_star",
+            wrestlerId = "wwe_nc_star",
+            name = "Cut Superstar",
+            currentPromotion = "WWE",
+            push = PushLevel.UPPER_MIDCARD.name,
+            overness = 84L,
+            salary = 28_000L,
+            expiryWeek = 17L, // 5 + 12 weeks notice
+            status = "NON_COMPETE",
+            offeredContractType = ContractType.WRITTEN.name,
+            offeredTermWeeks = 48L
+        )
+        assertTrue(ncTarget.isNonCompeteNotice)
+        assertTrue(ncTarget.requiresWrittenDealInPrinciple)
+        assertTrue(ncTarget.canNegotiate(save.week))
+
+        val verbalRejected = ContractNegotiationEngine.evaluateRivalTargetOffer(
+            target = ncTarget,
+            save = save,
+            rivals = emptyList(),
+            offeredContractType = ContractType.VERBAL,
+            offeredWeeklySalary = 42_000L,
+            offeredSigningBonus = 80_000L,
+            promisedPush = PushLevel.MAIN_EVENT,
+            termWeeks = 0L
+        )
+        assertFalse("Verbal deal must be rejected during 90-day non-compete notice", verbalRejected.accepted)
+        assertTrue(verbalRejected.headline.contains("Written deal in principle"))
+
+        val writtenAccepted = ContractNegotiationEngine.evaluateRivalTargetOffer(
+            target = ncTarget,
+            save = save,
+            rivals = emptyList(),
+            offeredContractType = ContractType.WRITTEN,
+            offeredWeeklySalary = 36_000L,
+            offeredSigningBonus = 72_000L,
+            promisedPush = PushLevel.MAIN_EVENT,
+            termWeeks = 48L
+        )
+        assertTrue("Strong Written deal in principle should be accepted during 90-day notice", writtenAccepted.accepted)
+
+        // Before expiryWeek ends (week 10 -> 11), PRE_SIGNED non-compete star must NOT debut early
+        val preSigned = ncTarget.copy(status = "PRE_SIGNED")
+        val midOutcome = ContinentalClassicEngine.evaluateWrittenContractExpirations(
+            wrestlers = emptyMap(),
+            titles = emptyMap(),
+            contractTargets = listOf(preSigned),
+            rivals = emptyList(),
+            completedWeek = 10L,
+            nextWeek = 11L,
+            supportsWrittenContracts = true
+        )
+        assertTrue(midOutcome.newlyJoinedWrestlers.isEmpty())
+        assertEquals("PRE_SIGNED", midOutcome.updatedTargets.first().status)
+
+        // Unsigned NON_COMPETE enters Free Agency once week 17 concludes (week 17 -> 18)
+        val endOutcome = ContinentalClassicEngine.evaluateWrittenContractExpirations(
+            wrestlers = emptyMap(),
+            titles = emptyMap(),
+            contractTargets = listOf(ncTarget),
+            rivals = emptyList(),
+            completedWeek = 17L,
+            nextWeek = 18L,
+            supportsWrittenContracts = true
+        )
+        assertEquals(1, endOutcome.newlyJoinedWrestlers.size)
+        assertEquals("FREE_AGENT", endOutcome.newlyJoinedWrestlers.first().promotionStatus)
+        assertEquals("CLEARED_FREE_AGENT", endOutcome.updatedTargets.first().status)
+    }
+
+    @Test
+    fun `higher difficulty raises contract extension bars and match injury probability`() {
+        val baseSave = PromotionSave(shortName = "WWE", prestige = 88L, week = 10L)
+        val rivals = listOf(
+            RivalPromotion(id = "aew", name = "AEW", shortName = "AEW", prestige = 86L, aggressiveness = 80L, cash = 12_000_000L)
+        )
+        val star = Wrestler(
+            id = "w_diff",
+            name = "Borderline Star",
+            promotionStatus = "ACTIVE",
+            contractType = ContractType.WRITTEN.name,
+            contractExpiryWeek = 16L,
+            push = PushLevel.UPPER_MIDCARD.name,
+            overness = 82L,
+            morale = 78L,
+            salary = 30_000L,
+            attitude = WrestlerAttitude.PROFESSIONAL.name
+        )
+
+        val beginnerOffers = ContractNegotiationEngine.generateCompetingOffers(
+            star,
+            baseSave.copy(difficulty = GameDifficulty.BEGINNER.name),
+            rivals
+        )
+        val diabolicalOffers = ContractNegotiationEngine.generateCompetingOffers(
+            star,
+            baseSave.copy(difficulty = GameDifficulty.DIABOLICAL.name),
+            rivals
+        )
+        assertTrue(
+            "Diabolical rivals should bid higher weekly salaries than Beginner",
+            diabolicalOffers.first().offeredWeeklySalary > beginnerOffers.first().offeredWeeklySalary
+        )
+
+        val beginnerDecision = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = star,
+            save = baseSave.copy(difficulty = GameDifficulty.BEGINNER.name),
+            roster = listOf(star),
+            competingOffers = beginnerOffers,
+            offeredWeeklySalary = 34_000L,
+            offeredSigningBonus = 60_000L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+        val diabolicalDecision = ContractNegotiationEngine.evaluateExtensionOffer(
+            wrestler = star,
+            save = baseSave.copy(difficulty = GameDifficulty.DIABOLICAL.name),
+            roster = listOf(star),
+            competingOffers = diabolicalOffers,
+            offeredWeeklySalary = 34_000L,
+            offeredSigningBonus = 60_000L,
+            promisedPush = PushLevel.UPPER_MIDCARD,
+            termWeeks = 48L
+        )
+        assertTrue(diabolicalDecision.rivalThreshold > beginnerDecision.rivalThreshold)
+        assertTrue(beginnerDecision.accepted)
+        assertFalse("Modest offer accepted on Beginner should be rejected on Diabolical", diabolicalDecision.accepted)
+
+        val singlesBeginner = ShowSimulatorEngine.matchInjuryProbability("Blood & Guts", star, difficulty = GameDifficulty.BEGINNER)
+        val singlesDiabolical = ShowSimulatorEngine.matchInjuryProbability("Blood & Guts", star, difficulty = GameDifficulty.DIABOLICAL)
+        assertTrue("Diabolical injury risk must exceed Beginner", singlesDiabolical > singlesBeginner)
+    }
 }
+
 

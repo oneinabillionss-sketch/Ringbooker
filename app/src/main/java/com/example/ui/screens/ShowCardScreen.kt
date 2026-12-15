@@ -595,19 +595,21 @@ private fun BookSegmentSheet(
     var mainEvent by remember { mutableStateOf(false) }
     var talentQuery by remember { mutableStateOf("") }
     var triosDivisionOnly by remember { mutableStateOf(false) }
+    var womensOnly by remember { mutableStateOf(false) }
 
     val typeOptions = if (kind == SegmentKind.MATCH) ShowSimulatorEngine.matchTypes else ShowSimulatorEngine.angleTypes
     val isBattleRoyale = kind == SegmentKind.MATCH && ShowSimulatorEngine.isBattleRoyale(segmentType)
     val isTrios = kind == SegmentKind.MATCH && ShowSimulatorEngine.isTriosMatch(segmentType)
     val maxTalent = if (kind == SegmentKind.MATCH) ShowSimulatorEngine.maxParticipantsFor(segmentType) else 6
 
-    val filteredRoster = remember(activeRoster, talentQuery, triosDivisionOnly, isTrios) {
+    val filteredRoster = remember(activeRoster, talentQuery, triosDivisionOnly, womensOnly, isTrios) {
         activeRoster.filter { w ->
             val matchesQuery = talentQuery.isBlank() ||
                 w.name.contains(talentQuery, ignoreCase = true) ||
                 w.divisionEnum.label.contains(talentQuery, ignoreCase = true)
             val matchesTrios = !isTrios || !triosDivisionOnly || w.divisionEnum == DivisionType.TRIOS
-            matchesQuery && matchesTrios
+            val matchesWomens = !womensOnly || w.divisionEnum == DivisionType.WOMENS
+            matchesQuery && matchesTrios && matchesWomens
         }
     }
 
@@ -765,6 +767,15 @@ private fun BookSegmentSheet(
                     label = { Text("Trios Div Only") },
                     modifier = Modifier.testTag("trios_filter_chip")
                 )
+                val womensSix = activeRoster.filter { it.divisionEnum == DivisionType.WOMENS }.sortedByDescending { it.overness }.take(6)
+                if (womensSix.size == 6) {
+                    FilterChip(
+                        selected = false,
+                        onClick = { fillEntrants(womensSix, 18f) },
+                        label = { Text("Women's 6 (3v3)") },
+                        modifier = Modifier.testTag("trios_womens_auto_fill")
+                    )
+                }
                 if (selectedParticipants.isNotEmpty()) {
                     FilterChip(
                         selected = false,
@@ -779,9 +790,30 @@ private fun BookSegmentSheet(
             }
         } else if (segmentType in listOf("Blood & Guts", "Anarchy in the Arena", "Stadium Stampede")) {
             Text(
-                text = "Tip: Select up to 6 competitors for Faction Warfare ($segmentType).",
+                text = "Tip: Select up to 6 competitors for Faction Warfare ($segmentType) — open to Men's & Women's divisions.",
                 style = MaterialTheme.typography.bodySmall,
                 color = ChampionshipGold
+            )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            FilterChip(
+                selected = !womensOnly,
+                onClick = { womensOnly = false },
+                label = { Text("All Divisions") }
+            )
+            FilterChip(
+                selected = womensOnly,
+                onClick = { womensOnly = !womensOnly },
+                label = { Text("Women's Division") },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = FaceCyan,
+                    selectedLabelColor = ArenaObsidian
+                ),
+                modifier = Modifier.testTag("book_segment_womens_filter")
             )
         }
 
@@ -1134,6 +1166,31 @@ private fun ShowSimulationReportDialog(
                         }
                         seg.roadAgentNotes.forEach { note ->
                             Text("• $note", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                        }
+                    }
+                }
+
+                if (report.injuryReports.isNotEmpty()) {
+                    HorizontalDivider(color = ArenaOutline)
+                    Surface(
+                        color = RingCrimsonContainer,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, RingCrimsonLight.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "MEDICAL & INJURY REPORT",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = RingCrimsonLight
+                            )
+                            report.injuryReports.forEach { injury ->
+                                Text("• $injury", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                            }
                         }
                     }
                 }

@@ -262,8 +262,8 @@ private fun RingBookerAuthenticatedShell(currentUserId: String) {
                             dbEditorInitialWrestlerId = null
                         },
                         onDeleteSave = viewModel::deleteCareer,
-                        onStartPreset = { presetId, aggressiveness ->
-                            viewModel.startNewCareer(presetId, aggressiveness)
+                        onStartPreset = { presetId, aggressiveness, difficulty ->
+                            viewModel.startNewCareer(presetId, aggressiveness, difficulty)
                             showPromotionPicker = false
                             showDatabaseEditor = false
                             dbEditorInitialWrestlerId = null
@@ -475,6 +475,7 @@ private fun RingBookerAuthenticatedShell(currentUserId: String) {
                                         onSignFreeAgent = viewModel::signFreeAgent,
                                         onConvertContract = viewModel::convertWrestlerContract,
                                         onReleaseWrestler = viewModel::releaseWrestler,
+                                        onDenyReleaseRequest = viewModel::denyReleaseRequest,
                                         onGrantRest = viewModel::grantRestWeek,
                                         onGiveBonus = viewModel::giveMoraleBonus,
                                         onCallUpNxt = viewModel::callUpFromNxt,
@@ -517,27 +518,45 @@ private fun RingBookerAuthenticatedShell(currentUserId: String) {
                                         onSetDefaultVenueTier = viewModel::setDefaultVenueTier,
                                         onReserveArena = viewModel::reserveArenaForWeek,
                                         onSignSponsor = viewModel::signSponsorDeal,
+                                        onRenewSponsor = viewModel::renewSponsorDeal,
+                                        onSwitchSponsorEarly = viewModel::switchSponsorEarly,
                                         onDropSponsor = viewModel::dropSponsorDeal,
                                         onScoutSponsors = viewModel::scoutSponsorDeals,
                                         onUpdateRivalAggressiveness = viewModel::updateRivalAggressiveness,
                                         onSetAllRivalsAggressiveness = viewModel::setAllRivalsAggressiveness,
+                                        onUpdateDifficulty = { difficulty -> viewModel.updateCareerDifficulty(difficulty) },
+                                        onAcceptBuyout = viewModel::acceptRivalBuyout,
+                                        onDeclineBuyout = viewModel::declineRivalBuyout,
+                                        onTogglePartnership = viewModel::toggleAewPartnership,
+                                        onSignPartnerTalent = viewModel::signPartnerTalent,
+                                        onSendAewTalent = viewModel::sendAewTalentToPartner,
                                         onStartPressConference = viewModel::startPressConference
                                     )
 
                                     BookerTab.AI_BOOKER -> AiBookerScreen(
                                         save = activeSave,
+                                        wrestlers = careerData.wrestlers,
+                                        titles = careerData.titles,
                                         proposalState = aiProposalState,
                                         chatMessages = chatMessages,
                                         isChatStreaming = isChatStreaming,
                                         chatError = chatError,
                                         isBusy = isBusy,
+                                        onSaveVision = viewModel::updateBookingVision,
                                         onGenerateCard = viewModel::generateAiCard,
+                                        onReviseProposal = viewModel::reviseAiProposal,
+                                        onUpdateProposalMetadata = viewModel::updateAiProposalMetadata,
+                                        onUpdateProposalSegment = viewModel::updateAiProposalSegment,
+                                        onRemoveProposalSegment = viewModel::removeAiProposalSegment,
+                                        onAddProposalSegment = viewModel::addAiProposalSegment,
+                                        onMoveProposalSegment = viewModel::moveAiProposalSegment,
                                         onApplyProposal = { proposal ->
                                             viewModel.applyAiProposalToCard(proposal)
                                             currentTab = BookerTab.CARD
                                         },
                                         onSendChat = viewModel::sendCreativeChat,
-                                        onClearChat = viewModel::clearChat
+                                        onClearChat = viewModel::clearChat,
+                                        onApplyChatToVision = viewModel::applyChatTextToVision
                                     )
                                 }
                             }

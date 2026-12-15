@@ -18,9 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.ArenaBooking
 import com.example.model.ArenaTier
+import com.example.model.GameDifficulty
 import com.example.model.PressConferenceRecord
 import com.example.model.PromotionSave
 import com.example.model.RivalPromotion
@@ -75,6 +74,7 @@ enum class OfficeSection(val label: String) {
     VENUES_TICKETS("Venues & Tickets"),
     SPONSORS("Sponsors"),
     RIVALS("AI Rivals"),
+    PARTNERSHIPS("Forbidden Door"),
     MERCH_PRESS("Merch & Press")
 }
 
@@ -93,10 +93,18 @@ fun OfficeScreen(
     onSetDefaultVenueTier: (ArenaTier) -> Unit,
     onReserveArena: (Long, WorldArena, ArenaTier?) -> Unit,
     onSignSponsor: (SponsorDeal) -> Unit,
+    onRenewSponsor: (SponsorDeal) -> Unit = {},
+    onSwitchSponsorEarly: (SponsorDeal, SponsorDeal) -> Unit = { _, _ -> },
     onDropSponsor: (SponsorDeal) -> Unit,
     onScoutSponsors: () -> Unit,
     onUpdateRivalAggressiveness: (String, Long) -> Unit,
     onSetAllRivalsAggressiveness: (Long) -> Unit,
+    onUpdateDifficulty: (GameDifficulty) -> Unit = {},
+    onAcceptBuyout: (RivalPromotion) -> Unit,
+    onDeclineBuyout: (RivalPromotion) -> Unit,
+    onTogglePartnership: (RivalPromotion, Boolean) -> Unit,
+    onSignPartnerTalent: (RivalPromotion, Wrestler, String) -> Unit,
+    onSendAewTalent: (RivalPromotion, Wrestler) -> Unit,
     onStartPressConference: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -122,8 +130,14 @@ fun OfficeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("FRONT OFFICE", style = MaterialTheme.typography.headlineMedium, color = ChampionshipGold)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("FRONT OFFICE", style = MaterialTheme.typography.headlineMedium, color = ChampionshipGold)
+                            TagPill(save.difficultyEnum.label, ArenaElevated, FaceCyan)
+                        }
                         Text(
                             text = "${save.promotionName} • Cash ${formatCurrency(save.cash)} • Prestige ${save.prestige}",
                             style = MaterialTheme.typography.bodySmall,
@@ -184,15 +198,31 @@ fun OfficeScreen(
                         sponsors = sponsors,
                         isBusy = isBusy,
                         onSignSponsor = onSignSponsor,
+                        onRenewSponsor = onRenewSponsor,
+                        onSwitchSponsorEarly = onSwitchSponsorEarly,
                         onDropSponsor = onDropSponsor,
                         onScoutSponsors = onScoutSponsors
                     )
 
                     OfficeSection.RIVALS -> RivalsAiPanel(
+                        save = save,
                         rivals = rivals,
                         isBusy = isBusy,
                         onUpdateRivalAggressiveness = onUpdateRivalAggressiveness,
-                        onSetAllRivalsAggressiveness = onSetAllRivalsAggressiveness
+                        onSetAllRivalsAggressiveness = onSetAllRivalsAggressiveness,
+                        onUpdateDifficulty = onUpdateDifficulty,
+                        onAcceptBuyout = onAcceptBuyout,
+                        onDeclineBuyout = onDeclineBuyout
+                    )
+
+                    OfficeSection.PARTNERSHIPS -> PartnershipsPanel(
+                        save = save,
+                        wrestlers = wrestlers,
+                        rivals = rivals,
+                        isBusy = isBusy,
+                        onTogglePartnership = onTogglePartnership,
+                        onSignPartnerTalent = onSignPartnerTalent,
+                        onSendAewTalent = onSendAewTalent
                     )
 
                     OfficeSection.MERCH_PRESS -> MerchAndPressPanel(
@@ -206,269 +236,9 @@ fun OfficeScreen(
     }
 }
 
-@Composable
-private fun SponsorsPanel(
-    save: PromotionSave,
-    sponsors: List<SponsorDeal>,
-    isBusy: Boolean,
-    onSignSponsor: (SponsorDeal) -> Unit,
-    onDropSponsor: (SponsorDeal) -> Unit,
-    onScoutSponsors: () -> Unit
-) {
-    val activeSponsors = sponsors.filter { it.isActive }
-    val availableSponsors = sponsors.filter { it.isAvailable }.sortedByDescending { it.advertiserPrestige }
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = ArenaCard),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, ArenaOutline, MaterialTheme.shapes.medium)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val totalWeekly = activeSponsors.sumOf { it.weeklyPayout }
-                val totalBoost = activeSponsors.sumOf { it.merchBoostPercent }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Filled.Campaign, contentDescription = null, tint = ChampionshipGold)
-                        Text("BRAND DEALS (${activeSponsors.size} ACTIVE)", style = MaterialTheme.typography.labelMedium, color = ChampionshipGold)
-                    }
-                    TagPill("+${formatCurrency(totalWeekly)}/wk", ArenaElevated, RingEmerald)
-                }
-                Text(
-                    text = "Active merch boost: +$totalBoost% across all talent • Higher promotion prestige unlocks Blue-Chip global sponsors.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                OutlinedButton(
-                    onClick = onScoutSponsors,
-                    enabled = !isBusy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("scout_sponsors_button")
-                ) {
-                    Text("Scout New Advertisers")
-                }
-            }
-        }
 
-        if (activeSponsors.isNotEmpty()) {
-            Text("ACTIVE SPONSORSHIPS", style = MaterialTheme.typography.labelMedium, color = RingEmerald)
-            activeSponsors.forEach { sp ->
-                SponsorCard(
-                    sponsor = sp,
-                    promotionPrestige = save.prestige,
-                    isBusy = isBusy,
-                    onPrimaryAction = { onDropSponsor(sp) }
-                )
-            }
-        }
 
-        Text("AVAILABLE OFFERS (${availableSponsors.size})", style = MaterialTheme.typography.labelMedium, color = ChampionshipGold)
-        availableSponsors.forEach { sp ->
-            SponsorCard(
-                sponsor = sp,
-                promotionPrestige = save.prestige,
-                isBusy = isBusy,
-                onPrimaryAction = { onSignSponsor(sp) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun SponsorCard(
-    sponsor: SponsorDeal,
-    promotionPrestige: Long,
-    isBusy: Boolean,
-    onPrimaryAction: () -> Unit
-) {
-    val unlocked = promotionPrestige >= sponsor.minPromotionPrestige
-    Card(
-        colors = CardDefaults.cardColors(containerColor = ArenaCard),
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(
-                1.dp,
-                if (sponsor.isActive) RingEmerald.copy(alpha = 0.6f) else ArenaOutline,
-                MaterialTheme.shapes.medium
-            )
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(sponsor.brandName, style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                    Text("${sponsor.category} • ${sponsor.prestigeTierLabel}", style = MaterialTheme.typography.bodySmall, color = FaceCyan)
-                }
-                TagPill(
-                    text = "Adv. Prestige ${sponsor.advertiserPrestige}",
-                    containerColor = ArenaElevated,
-                    contentColor = ChampionshipGold
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("Weekly: ${formatCurrency(sponsor.weeklyPayout)}", style = MaterialTheme.typography.labelSmall, color = RingEmerald)
-                Text("Bonus: ${formatCurrency(sponsor.signingBonus)}", style = MaterialTheme.typography.labelSmall, color = ChampionshipGold)
-                Text("+${sponsor.merchBoostPercent}% Merch", style = MaterialTheme.typography.labelSmall, color = FaceCyan)
-            }
-            Text(
-                text = if (sponsor.isActive) {
-                    "${sponsor.weeksRemaining} weeks remaining on agreement"
-                } else {
-                    "Term: ${sponsor.weeksRemaining} weeks • Requires Promotion Prestige ${sponsor.minPromotionPrestige}+"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (unlocked || sponsor.isActive) TextSecondary else RingCrimsonLight
-            )
-            if (sponsor.isActive) {
-                OutlinedButton(
-                    onClick = onPrimaryAction,
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                ) {
-                    Text("Terminate Sponsor Deal", color = RingCrimsonLight)
-                }
-            } else {
-                Button(
-                    onClick = onPrimaryAction,
-                    enabled = !isBusy && unlocked,
-                    colors = ButtonDefaults.buttonColors(containerColor = RingEmerald, contentColor = ArenaObsidian),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("sign_sponsor_${sponsor.id}")
-                ) {
-                    Text(
-                        text = if (unlocked) {
-                            "Sign Deal (+${formatCurrency(sponsor.signingBonus)} Upfront)"
-                        } else {
-                            "Locked (Requires Prestige ${sponsor.minPromotionPrestige})"
-                        },
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RivalsAiPanel(
-    rivals: List<RivalPromotion>,
-    isBusy: Boolean,
-    onUpdateRivalAggressiveness: (String, Long) -> Unit,
-    onSetAllRivalsAggressiveness: (Long) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = ArenaCard),
-            shape = MaterialTheme.shapes.medium,
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, ArenaOutline, MaterialTheme.shapes.medium)
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Filled.Public, contentDescription = null, tint = ChampionshipGold)
-                    Text("COMPUTER RIVAL PROMOTIONS (${rivals.size})", style = MaterialTheme.typography.labelMedium, color = ChampionshipGold)
-                }
-                Text(
-                    text = "Every non-selected promotion runs weekly AI shows, adjusts TV ratings, and aggressively poaches top free agents when Aggressiveness >= 72%.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("All Passive (25%)" to 25L, "Balanced (65%)" to 65L, "Cutthroat (92%)" to 92L).forEach { (label, level) ->
-                        OutlinedButton(
-                            onClick = { onSetAllRivalsAggressiveness(level) },
-                            enabled = !isBusy,
-                            modifier = Modifier.weight(1f).height(48.dp)
-                        ) {
-                            Text(label, maxLines = 1, style = MaterialTheme.typography.labelSmall)
-                        }
-                    }
-                }
-            }
-        }
-
-        rivals.forEach { rival ->
-            var sliderValue by remember(rival.id, rival.aggressiveness) {
-                mutableFloatStateOf(rival.aggressiveness.toFloat())
-            }
-            Card(
-                colors = CardDefaults.cardColors(containerColor = ArenaCard),
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, ArenaOutline, MaterialTheme.shapes.medium)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${rival.shortName} • ${rival.name}", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                            Text(
-                                text = "Prestige ${rival.prestige} • TV ${rival.tvRating} • ${formatCurrency(rival.cash)}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = FaceCyan
-                            )
-                        }
-                        TagPill(
-                            text = "${sliderValue.roundToInt()}% ${rival.aggressivenessLabel}",
-                            containerColor = ArenaElevated,
-                            contentColor = if (sliderValue >= 75f) RingCrimsonLight else ChampionshipGold
-                        )
-                    }
-                    if (rival.recentHeadline.isNotBlank()) {
-                        Text(rival.recentHeadline, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                    }
-                    Slider(
-                        value = sliderValue,
-                        onValueChange = { sliderValue = it },
-                        onValueChangeFinished = {
-                            onUpdateRivalAggressiveness(rival.id, sliderValue.roundToInt().toLong())
-                        },
-                        valueRange = 0f..100f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = ChampionshipGold,
-                            activeTrackColor = RingCrimson
-                        ),
-                        modifier = Modifier.testTag("rival_aggr_${rival.presetId}")
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 private fun MerchAndPressPanel(
